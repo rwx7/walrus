@@ -1,0 +1,115 @@
+{
+  // Default configuration for walrus
+  "airo": {
+    // Corner radius for bars (0 = sharp corners)
+    "bar_corner_radius": 0,
+
+    // Gradient strength for bar effects (1.0 = default)
+    "bar_gradient_strength": 1.0,
+
+    // Boost factor for saturation in blurred areas (1.0 = no boost)
+    "blur_saturation_boost": 1.8,
+
+    // Overall saturation level (100.0 = normal)
+    "saturation_level": 100.0,
+
+    // Base color for glass effect (hex color code)
+    "tint_rgba": "#90a4ae10",
+
+    // Strength multiplier for diagonal shine effects
+    "diagonal_shine_factor": 1.0,
+
+    // Angle in degrees for diagonal shine effects
+    "diagonal_angle": 45.0,
+
+    "gloss": {
+      /// Alpha values for the gloss effect at the top and bottom of the curve (0.0-1.0)
+      "alpha": [0.22, 0.02],
+    },
+
+    "outline": {
+      "highlight_rgba": "#ffffff20",
+      "shadow_rgba": "#00000020",
+    },
+
+    // Gamma correction factor (1.0 = no correction)
+    "gamma": 1.0,
+
+    // Corner radius for images (0 = sharp corners)
+    "image_corner_radius": 0,
+
+    // Base opacity for overall effects
+    "base_opacity": 0.15,
+
+    "noise": {
+      "intensity": 0.005,
+      "probability": 0.8,
+      "seed": 41,
+    },
+
+    "blur": {
+      "heavy_radius": 6,
+      "heavy_shrink_factor": 8,
+      "light_radius": 4,
+      "light_shrink_factor": 4,
+      "bleed_multiplier": 6.0,
+    },
+
+    "striations": {
+      "enabled": true,
+      "frequency": 1.5,
+      "alpha": [0.12, 0.35],
+      "width": [1, 10],
+    },
+
+    // Array of bands defining opacity regions across the image
+    // Each band has either 'u' (explicit position) or 'align' (alignment mode), plus width and opacity
+    // 'u': explicit position along the bar axis (x for horizontal, y for vertical)
+    // 'align': one of "start", "middle", "end" - auto-positioned with end caps accounted for
+    "bands": [
+      { "u": "-40", "width": "140", "opacity": 0.69 },
+      { "u": "105", "width": "10", "opacity": 0.15 },
+      { "u": "210", "width": "70", "opacity": 0.2 },
+      { "u": "315", "width": "20", "opacity": 0.22 },
+      { "u": "420", "width": "80", "opacity": 0.3 },
+      { "u": "525", "width": "30", "opacity": 0.18 },
+      { "u": "630", "width": "65", "opacity": 0.2 },
+      { "u": "735", "width": "15", "opacity": 0.15 },
+      { "u": "840", "width": "75", "opacity": 0.2 },
+      { "u": "1050", "width": "55", "opacity": 0.12 },
+      { "u": "1155", "width": "35", "opacity": 0.22 },
+      { "u": "1030", "width": "500", "opacity": 0.23 },
+      { "u": "1365", "width": "40", "opacity": 0.31 },
+      { "u": "1491", "width": "8", "opacity": 0.21 },
+      { "u": "1575", "width": "28", "opacity": 0.28 },
+      { "u": "1680", "width": "18", "opacity": 0.28 },
+      { "u": "1785", "width": "32", "opacity": 0.15 },
+      { "u": "1890", "width": "12", "opacity": 0.2 },
+      { "u": "1995", "width": "38", "opacity": 0.28 },
+      { "u": "2060", "width": "550", "opacity": 0.68 },
+    ],
+
+    // miniumum width in pixels for a band to be rendered (if the image is very small, some bands may be too narrow to render and can be skipped for performance)
+    "band_show_min": 0,
+  },
+  // Air command defaults (bar strip + swaylock full image)
+  "air": {
+    "mode": "dark",
+    "bar": {
+      "height": 30,
+      "blur_radius": 12,
+      "regions": [
+        { "name": "left", "x": 0, "y": 0, "width": "38%", "height": "100%", "noise_intensity": 0.0, "noise_probability": 1.0, "noise_seed": 0 },
+        { "name": "center", "x": "38%", "y": 0, "width": "24%", "height": "100%", "noise_intensity": 0.0, "noise_probability": 1.0, "noise_seed": 0 },
+        { "name": "right", "x": "62%", "y": 0, "width": "38%", "height": "100%", "noise_intensity": 0.0, "noise_probability": 1.0, "noise_seed": 0 },
+      ],
+    },
+    "lockscreen": {
+      "pixel_size": 24,
+      "darken_rgba": "#000000",
+      "darken_alpha": 0.35,
+    },
+  },
+  // Paths trusted for x_parse filter access (render command)
+  "trusted_paths": [],
+}

@@ -1,0 +1,86 @@
+# <FILE>Cargo.toml</FILE> - <DESC>Workspace manifest for material-color-utilities Rust port</DESC>
+# <VERS>VERSION: 1.2.0</VERS>
+# <WCTX>Preparing for 0.2.0 release</WCTX>
+# <CLOG>Bump workspace version to 0.2.0</CLOG>
+
+[workspace]
+resolver = "2"
+members = [
+    "crates/mcu-utils",
+    "crates/mcu-hct",
+    "crates/mcu-palettes",
+    "crates/mcu-blend",
+    "crates/mcu-contrast",
+    "crates/mcu-dislike",
+    "crates/mcu-temperature",
+    "crates/mcu-score",
+    "crates/mcu-quantize",
+    "crates/mcu-dynamiccolor",
+    "crates/mcu-scheme",
+]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.82"
+license = "Apache-2.0"
+repository = "https://github.com/5ocworkshop"
+homepage = "https://github.com/5ocworkshop"
+readme = "README.md"
+keywords = ["material", "color", "hct", "palette", "design"]
+categories = ["graphics", "rendering"]
+description = "Rust port of Google's Material Color Utilities"
+
+[workspace.dependencies]
+# Internal crates
+mcu-utils = { version = "0.2.0", path = "crates/mcu-utils" }
+mcu-hct = { version = "0.2.0", path = "crates/mcu-hct" }
+mcu-palettes = { version = "0.2.0", path = "crates/mcu-palettes" }
+mcu-blend = { version = "0.2.0", path = "crates/mcu-blend" }
+mcu-contrast = { version = "0.2.0", path = "crates/mcu-contrast" }
+mcu-dislike = { version = "0.2.0", path = "crates/mcu-dislike" }
+mcu-temperature = { version = "0.2.0", path = "crates/mcu-temperature" }
+mcu-score = { version = "0.2.0", path = "crates/mcu-score" }
+mcu-quantize = { version = "0.2.0", path = "crates/mcu-quantize" }
+mcu-dynamiccolor = { version = "0.2.0", path = "crates/mcu-dynamiccolor" }
+mcu-scheme = { version = "0.2.0", path = "crates/mcu-scheme" }
+
+# External dependencies
+thiserror = "1.0"
+once_cell = "1.19"
+approx = "0.5"
+
+[package]
+name = "mcu-material-color"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme.workspace = true
+description = "Rust port of Google's Material Color Utilities - facade crate"
+
+[dependencies]
+mcu-utils.workspace = true
+mcu-hct.workspace = true
+mcu-palettes.workspace = true
+mcu-blend.workspace = true
+mcu-contrast.workspace = true
+mcu-dislike.workspace = true
+mcu-temperature.workspace = true
+mcu-score.workspace = true
+mcu-quantize.workspace = true
+mcu-dynamiccolor.workspace = true
+mcu-scheme.workspace = true
+
+[dev-dependencies]
+criterion = "0.5"
+
+[[bench]]
+name = "benchmarks"
+harness = false
+
+# <FILE>Cargo.toml</FILE> - <DESC>Workspace manifest for material-color-utilities Rust port</DESC>
+# <VERS>END OF VERSION: 1.2.0</VERS>

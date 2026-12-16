@@ -1,0 +1,6 @@
+{
+  "git": {
+    "sha1": "cffed75c1d9f4ef0a246274e2235cb98d8a56cdf"
+  },
+  "path_in_vcs": "crates/mcu-quantize"
+}

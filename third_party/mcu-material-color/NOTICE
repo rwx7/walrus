@@ -1,0 +1,8 @@
+mcu-material-color
+Copyright 2026 JAC and Contributors
+
+This project is a Rust port of Google's Material Color Utilities library.
+
+Original library: https://github.com/material-foundation/material-color-utilities
+Copyright 2021 Google LLC
+Licensed under the Apache License, Version 2.0

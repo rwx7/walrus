@@ -1,0 +1,299 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Semantic UI Theme Schema",
+  "description": "A schema for semantic color configuration of UI, state, code syntax, markup, and legacy ANSI slots. Colors are defined as CSS hex RGB (#RRGGBB/#RGB) format.",
+  "type": "object",
+  "definitions": {
+    "hexRGB": {
+      "type": "string",
+      "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$",
+      "description": "A CSS hex RGB color string: #RRGGBB or #RGB. No alpha channel."
+    }
+  },
+  "properties": {
+    "ui": {
+      "type": "object",
+      "description": "Core UI surface and text colors; all colors are hex RGB values.",
+      "properties": {
+        "background": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Main app background color."
+        },
+        "background_alt": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Background suitable for transparency (OKLCH L=0.15, preserves chroma/hue of background)."
+        },
+        "foreground": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Main app foreground (primary text) color."
+        },
+        "surface": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Standard surface color for cards, panels, modals, etc."
+        },
+        "surface_fg": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Foreground/text color on the standard surface."
+        },
+        "surface_high": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Elevated surface color (popover, focused panel, dialogs)."
+        },
+        "surface_high_fg": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Foreground/text color on the elevated surface."
+        },
+        "primary": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Primary accent color for major UI elements. Used for buttons, links, selected states, or branding."
+        },
+        "primary_fg": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Foreground/text color on the primary accent."
+        },
+        "secondary": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Secondary accent color for lower emphasis elements."
+        },
+        "secondary_fg": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Foreground/text color on the secondary accent."
+        },
+        "border": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Standard border color for dividers, outlines."
+        },
+        "border_alt": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Alternate border for active, hover, focus states."
+        },
+        "muted": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Muted text color for disabled or less important text."
+        },
+        "muted_bg": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Muted background color for disabled controls, etc."
+        },
+        "highlight": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Highlight color for search matches, selections, or ripples. Often derived from primary, but may be customized."
+        },
+        "highlight_fg": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Foreground/text color on highlight."
+        },
+        "selection": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Selection background for text or content (inputs, editor, etc.)."
+        },
+        "selection_fg": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Foreground/text color when selected."
+        },
+        "shadow": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Drop shadow color for elevation and overlays."
+        }
+      },
+      "additionalProperties": false
+    },
+    "state": {
+      "type": "object",
+      "description": "Colors representing status/feedback such as success, error, warning, or info. All colors are hex RGB values.",
+      "properties": {
+        "success": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Color for success or confirmation messages and indicators."
+        },
+        "success_fg": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Text/foreground color for success background."
+        },
+        "warning": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Color for warning or caution messages and indicators."
+        },
+        "warning_fg": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Text/foreground color for warning background."
+        },
+        "error": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Color for error, danger, or failure messages and indicators."
+        },
+        "error_fg": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Text/foreground color for error background."
+        },
+        "info": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Color for informational or neutral notices."
+        },
+        "info_fg": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Text/foreground color for info background."
+        }
+      },
+      "additionalProperties": false
+    },
+    "semantic": {
+      "type": "object",
+      "description": "Semantic colors for code syntax highlighting and editor tokens. All values are hex RGB.",
+      "properties": {
+        "default": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Default code or token color (fallback for unknown tokens)."
+        },
+        "default_fg": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Default code foreground/text color."
+        },
+        "comment": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Code comments."
+        },
+        "keyword": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Language keywords."
+        },
+        "string": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "String literals."
+        },
+        "number": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Numeric literals."
+        },
+        "function": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Function names."
+        },
+        "variable": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Variable names."
+        },
+        "class": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Class names and types."
+        },
+        "constant": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Constants."
+        },
+        "operator": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Operators (+, -, *, etc.)."
+        },
+        "parameter": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Function parameters."
+        },
+        "tag": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Markup tags (HTML/XML)."
+        },
+        "attribute": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Markup attributes."
+        }
+      },
+      "additionalProperties": false
+    },
+    "markup": {
+      "type": "object",
+      "description": "Colors for markup and Markdown semantic elements. All values are hex RGB.",
+      "properties": {
+        "heading": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Headings or titles (Markdown #, HTML <h1>-<h6>)."
+        },
+        "emphasis": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Emphasis (Markdown *, _, <em>, <strong>)."
+        },
+        "link": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Links (Markdown [text](url), <a> tags)."
+        },
+        "list": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Lists (bulleted, numbered)."
+        },
+        "quote": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Blockquotes (> text)."
+        },
+        "table": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Table borders/cells."
+        }
+      },
+      "additionalProperties": false
+    },
+    "ansi": {
+      "type": "object",
+      "description": "ANSI terminal color slots for legacy and compatibility. All values are hex RGB.",
+      "properties": {
+        "black": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "ANSI black."
+        },
+        "red": { "$ref": "#/definitions/hexRGB", "description": "ANSI red." },
+        "green": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "ANSI green."
+        },
+        "yellow": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "ANSI yellow."
+        },
+        "blue": { "$ref": "#/definitions/hexRGB", "description": "ANSI blue." },
+        "magenta": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "ANSI magenta."
+        },
+        "cyan": { "$ref": "#/definitions/hexRGB", "description": "ANSI cyan." },
+        "white": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "ANSI white."
+        },
+        "black_bright": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Bright black (gray)."
+        },
+        "red_bright": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Bright red."
+        },
+        "green_bright": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Bright green."
+        },
+        "yellow_bright": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Bright yellow."
+        },
+        "blue_bright": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Bright blue."
+        },
+        "magenta_bright": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Bright magenta."
+        },
+        "cyan_bright": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Bright cyan."
+        },
+        "white_bright": {
+          "$ref": "#/definitions/hexRGB",
+          "description": "Bright white."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": ["ui", "state", "semantic", "markup", "ansi"],
+  "additionalProperties": false
+}

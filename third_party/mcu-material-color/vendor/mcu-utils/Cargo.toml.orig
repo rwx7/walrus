@@ -1,0 +1,16 @@
+[package]
+name = "mcu-utils"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Math, color, and string utilities for Material Color Utilities"
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+approx.workspace = true

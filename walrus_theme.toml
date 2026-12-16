@@ -1,0 +1,109 @@
+[tui]
+active_tab = "#rrggbb"
+active_tab_fg = "#rrggbb"
+background = "#rrggbb"
+background_fg = "#rrggbb"
+cursor = "#rrggbb"
+cursor_fg = "#rrggbb"
+inactive_tab = "#rrggbb"
+inactive_tab_fg = "#rrggbb"
+selection = "#rrggbb"
+selection_fg = "#rrggbb"
+
+url = "#rrggbb"
+
+# 0
+black = "#rrggbb"
+# 1
+red = "#rrggbb"
+# 2
+green = "#rrggbb"
+# 3
+yellow = "#rrggbb"
+# 4
+blue = "#rrggbb"
+# 5
+magenta = "#rrggbb"
+# 6
+cyan = "#rrggbb"
+# 7
+white = "#rrggbb"
+# 8
+black_bright = "#rrggbb"
+# 9
+red_bright = "#rrggbb"
+# 10
+green_bright = "#rrggbb"
+# 11
+yellow_bright = "#rrggbb"
+# 12
+blue_bright = "#rrggbb"
+# 13
+magenta_bright = "#rrggbb"
+# 14
+cyan_bright = "#rrggbb"
+# 15
+white_bright = "#rrggbb"
+
+
+[wall]
+filename = "/path/to/image/file"
+balance = 1.0
+average_color = "#rrggbb"
+colors = ["#rrggbb", "#rrggbb", "#rrggbb", "#rrggbb", "..."]
+wallpaper = "/path/to/image/file"
+lockscreen = "/path/to/image/file"
+downsampled = "/path/to/image/file"
+
+[wall.avg_color]
+top_left = "#rrggbb"
+top_middle = "#rrggbb"
+
+# walrus generate \
+#   --terminal Github_Dark.conf \
+#   --wallpaper $DOTFILES/wallpaper.jpg \
+#   --generator default
+[ui]
+surface_0 = "#rrggbb"
+surface_0_fg = "#rrggbb"
+surface_0_alpha = 1.0
+
+# window
+surface_1 = "#rrggbb"
+surface_1_fg = "#rrggbb"
+surface_1_a = 1.0
+# bar
+surface_2 = "#rrggbb"
+surface_2_fg = "#rrggbb"
+surface_2_a = 1.0
+# popup
+surface_3 = "#rrggbb"
+surface_3_fg = "#rrggbb"
+surface_3_a = 1.0
+
+surface_4 = "#rrggbb"
+surface_4_fg = "#rrggbb"
+surface_4_a = 1.0
+
+
+surface_1_outline = "#rrggbb"
+surface_1_outline_dim = "#rrggbb"
+
+primary = "#rrggbb"
+primary_fg = "#rrggbb"
+secondary = "#rrggbb"
+secondary_fg = "#rrggbb"
+tertiary = "#rrggbb"
+tertiary_fg = "#rrggbb"
+
+[state]
+error = "#rrggbb"
+warning = "#rrggbb"
+success = "#rrggbb"
+info = "#rrggbb"
+
+added = "#rrggbb"
+modified = "#rrggbb"
+removed = "#rrggbb"
+unchanged = "#rrggbb"
+conflict = "#rrggbb"

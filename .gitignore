@@ -1,0 +1,20 @@
+# Rust build and dependency files
+target/
+**/*.rs.bk
+**/*.swp
+**/*.swo
+
+# IDE/editor files
+*.iml
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# Byproducts
+*.log
+*.tmp
+*.bak
+
+node_modules/
+.codegraph/

@@ -1,0 +1,29 @@
+[package]
+name = "mcu-dynamiccolor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Dynamic color system for Material Design 3"
+
+[dependencies]
+mcu-utils.workspace = true
+mcu-hct.workspace = true
+mcu-palettes.workspace = true
+mcu-contrast.workspace = true
+mcu-dislike.workspace = true
+mcu-temperature.workspace = true
+
+[features]
+default = []
+## In dark mode, upstream MCU sets surface_dim to the same tone as surface, making them identical.
+## This is arguably a bug in the M3 spec. We fix it by default so surface_dim is actually dimmer.
+## If you want to match the upstream Google M3 code exactly, enable this feature flag:
+##   mcu-dynamiccolor = { version = "...", features = ["upstream-surface-dim-tone"] }
+upstream-surface-dim-tone = []
+
+[dev-dependencies]
+approx.workspace = true

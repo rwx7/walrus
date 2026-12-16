@@ -1,0 +1,98 @@
+{
+  "dark": {
+    "accents": {
+      "blue": "#0A84FF",
+      "cyan": "#64D2FF",
+      "gray": "#98989D",
+      "green": "#30D158",
+      "orange": "#FF9F0A",
+      "pink": "#FF375F",
+      "purple": "#BF5AF2",
+      "magenta": "#BF5AF2",
+      "red": "#FF453A",
+      "yellow": "#FFD60A",
+      "brown": "#A2845E",
+      "gold": "#FFD43B",
+      "indigo": "#5E5CE6",
+      "mint": "#63E6BE",
+      "ocean": "#00AEEF",
+      "teal": "#64D2FF",
+      "black": "#1E1E1E",
+      "black_bright": "#383838",
+      "white": "#DFDFDF",
+      "white_bright": "#FFFFFF"
+    },
+    "backgrounds": {
+      "grouped_1": "#000000",
+      "grouped_2": "#0F0F11",
+      "grouped_3": "#1A1A1C",
+      "system_1": "#000000",
+      "system_2": "#0F0F11",
+      "system_3": "#1A1A1C"
+    },
+    "grays": {
+      "system_gray_1": "#8E8E93",
+      "system_gray_2": "#636366",
+      "system_gray_3": "#48484A",
+      "system_gray_4": "#3A3A3C",
+      "system_gray_5": "#2C2C2E",
+      "system_gray_6": "#1C1C1E"
+    },
+    "labels": {
+      "link": "#0A84FF",
+      "primary": "#FFFFFF",
+      "quaternary": "#2C2C2E",
+      "secondary": "#98989D",
+      "tertiary": "#48484A"
+    }
+  },
+  "light": {
+    "accents": {
+      "blue": "#007AFF",
+      "cyan": "#0071A4",
+      "gray": "#8E8E93",
+      "green": "#34C759",
+      "orange": "#FF9500",
+      "pink": "#FF2D55",
+      "purple": "#AF52DE",
+      "magenta": "#AF52DE",
+      "red": "#FF3B30",
+      "yellow": "#FFCC00",
+      "brown": "#795E39",
+      "gold": "#B2912B",
+      "indigo": "#3634A3",
+      "mint": "#00AD7C",
+      "ocean": "#0077A6",
+      "teal": "#0071A4",
+      "black": "#0A0A0A",
+      "black_bright": "#2E2E2E",
+      "white": "#9C9C9C",
+      "white_bright": "#CCCCCC"
+    },
+    "backgrounds": {
+      "grouped_1": "#F2F2F7",
+      "grouped_2": "#FFFFFF",
+      "grouped_3": "#F2F2F7",
+      "system_1": "#FFFFFF",
+      "system_2": "#F2F2F7",
+      "system_3": "#FFFFFF"
+    },
+    "grays": {
+      "system_gray_1": "#8E8E93",
+      "system_gray_2": "#AEAEB2",
+      "system_gray_3": "#C7C7CC",
+      "system_gray_4": "#D1D1D6",
+      "system_gray_5": "#E5E5EA",
+      "system_gray_6": "#F2F2F7"
+    },
+    "labels": {
+      "link": "#007AFF",
+      "primary": "#000000",
+      "quaternary": "#D1D1D6",
+      "secondary": "#86868B",
+      "tertiary": "#C1C1C6"
+    }
+  },
+  "theme_name": "macOS Modern System",
+  "version": "2026.1.15"
+}

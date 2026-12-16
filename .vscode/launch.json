@@ -1,0 +1,46 @@
+{
+  // Use IntelliSense to learn about possible attributes.
+  // Hover to view descriptions of existing attributes.
+  // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug executable 'walrus'",
+      "type": "lldb",
+      "request": "launch",
+      "cargo": {
+        "args": ["run", "--bin=walrus"]
+      },
+      "args": []
+    },
+    {
+      "name": "Debug airo command",
+      "type": "lldb",
+      "request": "launch",
+      "cargo": {
+        "args": ["run", "--bin=walrus"]
+      },
+      "args": [
+        "airo",
+        "/home/cos/Pictures/faves/1567516100855.png",
+        "/home/cos/tmp/airo.jpg",
+        "--size",
+        "2560x1440",
+        "--bar",
+        "0,0,100%,32",
+        "--mode",
+        "light"
+      ]
+    },
+    {
+      "name": "Debug render command",
+      "type": "lldb",
+      "request": "launch",
+      "cargo": {
+        "args": ["run", "--bin=walrus"]
+      },
+      "args": ["render", "computed.json.j2"],
+      "cwd": "${env:DOTFILES}/colortheme"
+    }
+  ]
+}
