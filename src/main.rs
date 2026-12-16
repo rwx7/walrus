@@ -28,7 +28,7 @@ mod core;
 mod render;
 
 #[derive(Parser)]
-#[command(name = "walrus", version)]
+#[command(name = "walrus", version = env!("WALRUS_VERSION"))]
 #[command(about = "Wallpaper and color utility", long_about = None)]
 struct Cli {
     #[command(subcommand)]
