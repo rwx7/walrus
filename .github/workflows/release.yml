@@ -35,7 +35,12 @@ jobs:
           name: walrus-linux-x86_64
           path: dist
 
+      - name: Checksum
+        run: (cd dist && sha256sum walrus > walrus.sha256)
+
       - name: Create release
         uses: softprops/action-gh-release@v3
         with:
-          files: dist/walrus
+          files: |
+            dist/walrus
+            dist/walrus.sha256
