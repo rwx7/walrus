@@ -11,15 +11,16 @@ install-dev() {
 	rm -f ~/.cargo/bin/walrus
 }
 
-# Installs walrus globally
+# Installs walrus globally (same build as the release: static musl, walrus-full)
 install() {
-	cargo install --path . && rm -f ~/.local/bin/walrus
+	cargo build --release --target x86_64-unknown-linux-musl --features walrus-full
+	install -m755 target/x86_64-unknown-linux-musl/release/walrus ~/.cargo/bin/walrus
 }
 
 # Local binary install
 binstall() {
-	cargo build --release --features wallpaper
-	cp target/release/walrus $DOTFILES/scripts/bin/.
+	cargo build --release --target x86_64-unknown-linux-musl --features walrus-full
+	cp target/x86_64-unknown-linux-musl/release/walrus $DOTFILES/scripts/bin/.
 }
 
 fix() {
