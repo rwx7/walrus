@@ -14,3 +14,8 @@ pub use region::*;
 mod analyze;
 #[cfg(feature = "wallpaper")]
 pub use analyze::*;
+
+#[cfg(feature = "wallpaper")]
+mod areas;
+#[cfg(feature = "wallpaper")]
+pub use areas::*;
