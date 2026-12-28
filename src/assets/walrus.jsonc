@@ -92,23 +92,14 @@
     // miniumum width in pixels for a band to be rendered (if the image is very small, some bands may be too narrow to render and can be skipped for performance)
     "band_show_min": 0,
   },
-  // Air command defaults (bar strip + swaylock full image)
+  // Air command defaults (composited wallpaper + metadata)
   "air": {
-    "mode": "dark",
-    "bar": {
-      "height": 30,
-      "blur_radius": 12,
-      "regions": [
-        { "name": "left", "x": 0, "y": 0, "width": "38%", "height": "100%", "noise_intensity": 0.0, "noise_probability": 1.0, "noise_seed": 0 },
-        { "name": "center", "x": "38%", "y": 0, "width": "24%", "height": "100%", "noise_intensity": 0.0, "noise_probability": 1.0, "noise_seed": 0 },
-        { "name": "right", "x": "62%", "y": 0, "width": "38%", "height": "100%", "noise_intensity": 0.0, "noise_probability": 1.0, "noise_seed": 0 },
-      ],
-    },
-    "lockscreen": {
-      "pixel_size": 24,
-      "darken_rgba": "#000000",
-      "darken_alpha": 0.35,
-    },
+    "output": "wallpaper.png",
+    "areas": [],
+    "blur_radius": 12,
+    "noise": { "intensity": 0.0, "probability": 1.0, "seed": 0 },
+    "entropy_threshold": 40.0,
+    "feather_width": 12,
   },
   // Paths trusted for x_parse filter access (render command)
   "trusted_paths": [],

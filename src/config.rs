@@ -719,235 +719,90 @@ mod tests {
 
 // === air command configuration ===
 
-
-mod dim_string_or_num {
-    use serde::{Deserialize, Deserializer};
-    pub fn deserialize<'de, D>(de: D) -> Result<String, D::Error>
-    where D: Deserializer<'de> {
-        #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum StrOrNum {
-            S(String),
-            N(u32),
-        }
-        match StrOrNum::deserialize(de)? {
-            StrOrNum::S(s) => Ok(s),
-            StrOrNum::N(n) => Ok(n.to_string()),
-        }
-    }
+fn default_air_output() -> String {
+    "wallpaper.png".to_string()
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct UserAirRegion {
-    pub name: String,
-    #[serde(default = "default_air_dim", deserialize_with = "dim_string_or_num::deserialize")]
-    pub x: String,
-    #[serde(default = "default_air_dim", deserialize_with = "dim_string_or_num::deserialize")]
-    pub y: String,
-    #[serde(default = "default_air_dim", deserialize_with = "dim_string_or_num::deserialize")]
-    pub width: String,
-    #[serde(default = "default_air_dim", deserialize_with = "dim_string_or_num::deserialize")]
-    pub height: String,
-    #[serde(default)]
-    pub noise_intensity: f32,
-    #[serde(default = "default_noise_probability")]
-    pub noise_probability: f32,
-    #[serde(default)]
-    pub noise_seed: u64,
-}
-
-fn default_air_dim() -> String {
-    "0".to_string()
-}
-
-fn default_noise_probability() -> f32 {
-    1.0
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct UserAirBarConfig {
-    #[serde(default = "default_bar_height")]
-    pub height: u32,
-    #[serde(default = "default_blur_radius")]
-    pub blur_radius: u32,
-    #[serde(default)]
-    pub regions: Vec<UserAirRegion>,
-}
-
-fn default_bar_height() -> u32 {
-    30
-}
-
-fn default_blur_radius() -> u32 {
+fn default_air_blur_radius() -> u32 {
     12
 }
 
-impl Default for UserAirBarConfig {
-    fn default() -> Self {
-        Self {
-            height: default_bar_height(),
-            blur_radius: default_blur_radius(),
-            regions: Vec::new(),
-        }
+fn default_air_noise() -> Noise {
+    Noise {
+        intensity: 0.0,
+        probability: 1.0,
+        seed: 0,
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct UserAirLockscreenConfig {
-    #[serde(default = "default_pixel_size")]
-    pub pixel_size: u32,
-    #[serde(default = "default_darken_rgba")]
-    pub darken_rgba: String,
-    #[serde(default = "default_darken_alpha")]
-    pub darken_alpha: f32,
+fn default_air_entropy_threshold() -> f32 {
+    40.0
 }
 
-fn default_pixel_size() -> u32 {
-    24
-}
-
-fn default_darken_rgba() -> String {
-    "#000000".to_string()
-}
-
-fn default_darken_alpha() -> f32 {
-    0.35
-}
-
-impl Default for UserAirLockscreenConfig {
-    fn default() -> Self {
-        Self {
-            pixel_size: default_pixel_size(),
-            darken_rgba: default_darken_rgba(),
-            darken_alpha: default_darken_alpha(),
-        }
-    }
+fn default_air_feather_width() -> u32 {
+    12
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct UserAirConfig {
     #[serde(default)]
-    pub mode: Option<String>,
-    #[serde(default)]
-    pub output_dir: Option<String>,
-    #[serde(default)]
     pub size: Option<String>,
+    #[serde(default = "default_air_output")]
+    pub output: String,
     #[serde(default)]
-    pub bar: UserAirBarConfig,
-    #[serde(default)]
-    pub lockscreen: UserAirLockscreenConfig,
+    pub areas: Vec<String>,
+    #[serde(default = "default_air_blur_radius")]
+    pub blur_radius: u32,
+    #[serde(default = "default_air_noise")]
+    pub noise: Noise,
+    #[serde(default = "default_air_entropy_threshold")]
+    pub entropy_threshold: f32,
+    #[serde(default = "default_air_feather_width")]
+    pub feather_width: u32,
 }
 
 impl Default for UserAirConfig {
     fn default() -> Self {
         Self {
-            mode: None,
-            output_dir: None,
             size: None,
-            bar: UserAirBarConfig::default(),
-            lockscreen: UserAirLockscreenConfig::default(),
+            output: default_air_output(),
+            areas: Vec::new(),
+            blur_radius: default_air_blur_radius(),
+            noise: default_air_noise(),
+            entropy_threshold: default_air_entropy_threshold(),
+            feather_width: default_air_feather_width(),
         }
     }
-}
-
-/// Resolved region rect within the strip (pixels, relative to strip origin)
-#[derive(Clone, Debug)]
-pub struct ResolvedAirRegion {
-    pub name: String,
-    pub rect: dim::Rect,
-    pub noise_intensity: f32,
-    pub noise_probability: f32,
-    pub noise_seed: u64,
-}
-
-#[derive(Clone, Debug)]
-pub struct ResolvedAirBar {
-    pub height: u32,
-    pub blur_radius: u32,
-    pub regions: Vec<ResolvedAirRegion>,
-}
-
-#[derive(Clone, Debug)]
-pub struct ResolvedAirLockscreen {
-    pub pixel_size: u32,
-    pub darken_rgba: String,
-    pub darken_alpha: f32,
 }
 
 #[derive(Clone, Debug)]
 pub struct ResolvedAirConfig {
-    pub mode: Option<String>,
-    pub output_dir: Option<String>,
     pub size: dim::Resolution,
-    pub bar: ResolvedAirBar,
-    pub lockscreen: ResolvedAirLockscreen,
+    pub output: String,
+    pub areas: Vec<String>,
+    pub blur_radius: u32,
+    pub noise: Noise,
+    pub entropy_threshold: f32,
+    pub feather_width: u32,
 }
 
 impl UserAirConfig {
-    fn parse_dim_str(s: &str, total: u32, label: &str) -> Result<u32> {
-        let s = s.trim();
-        if let Some(pct) = s.strip_suffix('%') {
-            let pct: f32 = pct
-                .parse()
-                .map_err(|_| anyhow!("Invalid {} percentage: '{}'", label, s))?;
-            if pct < 0.0 || pct > 100.0 {
-                return Err(anyhow!("{} percentage must be 0-100, got: {}", label, pct));
-            }
-            Ok(((pct / 100.0) * total as f32).round() as u32)
-        } else {
-            s.parse::<u32>()
-                .map_err(|_| anyhow!("Invalid {} value: '{}'", label, s))
-        }
-    }
-
     pub fn resolve(&self) -> Result<ResolvedAirConfig> {
-        let size_str = self.size.as_deref().ok_or_else(|| {
-            anyhow!("Air size must be specified (e.g. '1920x1080')")
-        })?;
+        let size_str = self
+            .size
+            .as_deref()
+            .ok_or_else(|| anyhow!("Air size must be specified (e.g. '1920x1080')"))?;
         let size: dim::Resolution = size_str
             .parse()
             .map_err(|_| anyhow!("Invalid size format: '{}'", size_str))?;
-
-        let bar_height = self.bar.height;
-        let mut regions = Vec::with_capacity(self.bar.regions.len());
-        for (idx, r) in self.bar.regions.iter().enumerate() {
-            let label = if r.name.is_empty() {
-                format!("region[{}]", idx)
-            } else {
-                r.name.clone()
-            };
-            let x = Self::parse_dim_str(&r.x, size.width, &format!("{} x", label))?;
-            let width = Self::parse_dim_str(&r.width, size.width, &format!("{} width", label))?;
-            let y = Self::parse_dim_str(&r.y, bar_height, &format!("{} y", label))?;
-            let height = Self::parse_dim_str(&r.height, bar_height, &format!("{} height", label))?;
-            regions.push(ResolvedAirRegion {
-                name: r.name.clone(),
-                rect: dim::Rect {
-                    x: x as i32,
-                    y: y as i32,
-                    width,
-                    height,
-                },
-                noise_intensity: r.noise_intensity,
-                noise_probability: r.noise_probability,
-                noise_seed: r.noise_seed,
-            });
-        }
-
         Ok(ResolvedAirConfig {
-            mode: self.mode.clone(),
-            output_dir: self.output_dir.clone(),
             size,
-            bar: ResolvedAirBar {
-                height: bar_height,
-                blur_radius: self.bar.blur_radius,
-                regions,
-            },
-            lockscreen: ResolvedAirLockscreen {
-                pixel_size: self.lockscreen.pixel_size,
-                darken_rgba: self.lockscreen.darken_rgba.clone(),
-                darken_alpha: self.lockscreen.darken_alpha,
-            },
+            output: self.output.clone(),
+            areas: self.areas.clone(),
+            blur_radius: self.blur_radius,
+            noise: self.noise.clone(),
+            entropy_threshold: self.entropy_threshold,
+            feather_width: self.feather_width,
         })
     }
 }
@@ -974,25 +829,23 @@ mod air_tests {
                 "striations": {"enabled": false, "alpha": [0.0, 0.0], "width": [1.0, 2.0], "frequency": 1.0}
             },
             "air": {
-                "mode": "dark",
                 "size": "1920x1080",
-                "bar": {
-                    "height": 30,
-                    "blur_radius": 12,
-                    "regions": [
-                        {"name": "left", "x": 0, "y": 0, "width": "38%", "height": "100%",
-                         "noise_intensity": 0.0, "noise_probability": 1.0, "noise_seed": 0}
-                    ]
-                },
-                "lockscreen": {"pixel_size": 24, "darken_rgba": "#000000", "darken_alpha": 0.35}
+                "output": "wallpaper.png",
+                "areas": ["left=0,0,38%,100%"],
+                "blur_radius": 12,
+                "noise": {"intensity": 0.0, "probability": 1.0, "seed": 0},
+                "entropy_threshold": 40.0,
+                "feather_width": 12
             }
         });
         let cfg: crate::config::WalrusConfig = serde_json::from_value(json).unwrap();
         let resolved = cfg.air.resolve().unwrap();
-        assert_eq!(resolved.bar.height, 30);
-        assert_eq!(resolved.bar.regions.len(), 1);
-        assert_eq!(resolved.bar.regions[0].name, "left");
-        assert_eq!(resolved.bar.regions[0].rect.width, (0.38_f32 * 1920.0).round() as u32);
+        assert_eq!(resolved.output, "wallpaper.png");
+        assert_eq!(resolved.areas, vec!["left=0,0,38%,100%"]);
+        assert_eq!(resolved.blur_radius, 12);
+        assert_eq!(resolved.noise.intensity, 0.0);
+        assert_eq!(resolved.entropy_threshold, 40.0);
+        assert_eq!(resolved.feather_width, 12);
         assert_eq!(resolved.size.width, 1920);
     }
 }

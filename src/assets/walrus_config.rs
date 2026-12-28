@@ -40,7 +40,9 @@ mod tests {
         assert_eq!(config.airo.tint_rgba, "#90a4ae10");
         assert_eq!(config.airo.bands.len(), 20);
 
-        assert_eq!(config.air.bar.height, 30);
-        assert_eq!(config.air.bar.regions.len(), 3);
+        assert_eq!(config.air.output, "wallpaper.png");
+        assert_eq!(config.air.blur_radius, 12);
+        assert_eq!(config.air.entropy_threshold, 40.0);
+        assert_eq!(config.air.feather_width, 12);
     }
 }

@@ -54,7 +54,7 @@ enum Commands {
     #[cfg(feature = "wallpaper")]
     Airo(Box<AiroArgs>),
 
-    /// Waybar strip + swaylock full image (feature = "wallpaper")
+    /// Composite wallpaper areas and write metadata (feature = "wallpaper")
     #[cfg(feature = "wallpaper")]
     Air(Box<AirArgs>),
 
@@ -165,11 +165,11 @@ fn main() {
             if let Some(s) = &args.size {
                 air.size = Some(s.clone());
             }
-            if let Some(o) = &args.output_dir {
-                air.output_dir = Some(o.clone());
+            if let Some(o) = &args.output {
+                air.output = o.clone();
             }
-            if let Some(m) = &args.mode {
-                air.mode = Some(m.clone());
+            if !args.area.is_empty() {
+                air.areas = args.area.clone();
             }
             let resolved = match air.resolve() {
                 Ok(r) => r,
