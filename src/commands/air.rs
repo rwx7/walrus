@@ -1,6 +1,8 @@
 //! `air` command: composite named areas into one wallpaper and write metadata.
 
-use crate::commands::helpers::{AreaOptions, ScrimPolarity, analyze_area_glcm, composite_area};
+use crate::commands::helpers::{
+    AreaOptions, ScrimPolarity, analyze_area_glcm, composite_area, draw_area_preview,
+};
 use crate::config::ResolvedAirConfig;
 use crate::core::dim::Resolution;
 use crate::core::image::{self as core_image, Mode};
@@ -38,6 +40,10 @@ pub struct AirArgs {
     /// Feather width for processed area boundaries
     #[arg(long)]
     pub feather_width: Option<u32>,
+
+    /// Draw area-name preview glyphs for visual inspection
+    #[arg(long)]
+    pub add_text: bool,
 }
 
 pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
@@ -73,6 +79,7 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
         scrim_enabled: false,
     };
     let mut area_metadata = Map::new();
+    let mut analyzed_areas = Vec::new();
 
     for input in areas {
         let Some(area) = analyze_area_glcm(&source, &input, 4)
@@ -155,6 +162,13 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
             }),
         );
         area_metadata.insert(area.name.clone(), Value::Object(object));
+        analyzed_areas.push(area);
+    }
+
+    if args.add_text {
+        for area in &analyzed_areas {
+            draw_area_preview(&mut wallpaper, area);
+        }
     }
 
     for pixel in wallpaper.pixels_mut() {

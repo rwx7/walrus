@@ -36,6 +36,7 @@ fn args(input: &std::path::Path) -> AirArgs {
         entropy_threshold: None,
         blur_radius: None,
         feather_width: None,
+        add_text: false,
     }
 }
 
@@ -246,6 +247,91 @@ fn air_cli_knobs_override_config() {
         metadata["areas"]["top"]["scrim_applied"].as_bool().unwrap(),
         false
     );
+}
+
+#[test]
+fn air_add_text_draws_centered_glyphs() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let plain_output = tmp.path().join("plain.png");
+    let preview_output = tmp.path().join("preview.png");
+    let source = RgbaImage::from_pixel(32, 32, Rgba([100, 100, 100, 255]));
+    source.save(&input).unwrap();
+    let plain_config = resolved(
+        &plain_output,
+        (32, 32),
+        vec!["top=0,0,100%,100%".to_string()],
+    );
+    let preview_config = resolved(
+        &preview_output,
+        (32, 32),
+        vec!["top=0,0,100%,100%".to_string()],
+    );
+
+    run_air(args(&input), &plain_config).unwrap();
+    let mut preview_args = args(&input);
+    preview_args.add_text = true;
+    run_air(preview_args, &preview_config).unwrap();
+
+    let plain = image::open(&plain_output).unwrap().to_rgba8();
+    let preview = image::open(&preview_output).unwrap().to_rgba8();
+    assert_eq!(plain, source);
+    let changed: Vec<(u32, u32)> = preview
+        .pixels()
+        .zip(plain.pixels())
+        .enumerate()
+        .filter_map(|(index, (preview_pixel, plain_pixel))| {
+            if preview_pixel != plain_pixel {
+                Some(((index as u32 % 32), (index as u32 / 32)))
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert!(!changed.is_empty());
+    assert!(
+        changed
+            .iter()
+            .all(|(x, y)| (4..=26).contains(x) && (12..=18).contains(y))
+    );
+    assert!(
+        changed
+            .iter()
+            .any(|(x, y)| (4..=10).contains(x) && (12..=18).contains(y))
+    );
+    assert!(
+        changed
+            .iter()
+            .any(|(x, y)| (12..=18).contains(x) && (12..=18).contains(y))
+    );
+    assert!(
+        changed
+            .iter()
+            .any(|(x, y)| (20..=26).contains(x) && (12..=18).contains(y))
+    );
+    assert!(
+        preview
+            .pixels()
+            .any(|pixel| pixel == &Rgba([255, 255, 255, 255]))
+    );
+}
+
+#[test]
+fn air_add_text_tiny_area_does_not_panic() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let output = tmp.path().join("wallpaper.png");
+    RgbaImage::from_pixel(1, 1, Rgba([100, 100, 100, 255]))
+        .save(&input)
+        .unwrap();
+    let config = resolved(&output, (1, 1), vec!["top=0,0,100%,100%".to_string()]);
+    let mut preview_args = args(&input);
+    preview_args.add_text = true;
+
+    run_air(preview_args, &config).unwrap();
+
+    let wallpaper = image::open(&output).unwrap().to_rgba8();
+    assert_eq!(wallpaper.dimensions(), (1, 1));
 }
 
 #[test]
