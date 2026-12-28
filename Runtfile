@@ -121,3 +121,15 @@ pixel() {
 	local y="$3"
 	magick "$input_file" -format "%[pixel:p{${x},${y}}]" info:
 }
+
+air-wallpaper() {
+	local IMAGE=~/Pictures/004_2018_05_14_Extremes_Wetter.jpg
+	# 2560x1440 wallpaper; left=0,30%,32,40% centers a 32px-wide bar at 40% height:
+	cargo run --release --features wallpaper -- \
+		air "$IMAGE" --size 2560x1440 --output ~/tmp/wallpaper.png \
+		--area top=0,0,100%,32 \
+		--area left=0,30%,32,40% \
+		--entropy-threshold 40 \
+		--blur-radius 12 \
+		--feather-width 32
+}

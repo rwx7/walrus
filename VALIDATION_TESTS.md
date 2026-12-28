@@ -100,5 +100,10 @@ All validation errors occur before the rendering pipeline starts, preventing inv
 - Config key: `air.output` — output wallpaper path (default `wallpaper.png`); `--output` overrides it
 - Config key: `air.areas` — named area specs; repeat `--area name=x,y,width,height` to override them. Coordinates and dimensions accept pixels or percentages
 - Config keys: `air.blur_radius`, `air.noise`, `air.entropy_threshold` (default 40), and `air.feather_width` (default 12)
-- Smoke run: `cargo run --features wallpaper -- air image.png --size 1920x1080 --output /tmp/wallpaper.png --area top=0,0,100%,30 --area left=0,0,30,100%`
-  → writes `/tmp/wallpaper.png` and sibling `/tmp/wallpaper.json`; metadata contains each area's palette, entropy, threshold, scrim decision, and feather width
+- CLI overrides: `--entropy-threshold`, `--blur-radius`, and `--feather-width` override the config for one invocation
+- `air` uses 16-level, distance-1 horizontal and vertical GLCM entropy. Low-entropy areas preserve the source pixels; high-entropy areas receive blur and feathering
+- Metadata includes the existing palette plus a `glcm` object with `entropy`, `contrast`, `homogeneity`, `dissimilarity`, and `correlation`, and includes `blur_radius`
+- `air` scrim values are recommendations only; `scrim_applied` is false for `air`
+- Optional `--add-text` draws centered alternating `x` and 1px-outline circle glyphs in black or white for visual inspection. It uses direct pixel drawing and no font package; the normal Runt task does not enable it
+- Smoke run: `cargo run --release --features wallpaper -- air image.png --size 1920x1080 --output /tmp/wallpaper.png --area top=0,0,100%,30 --area left=0,0,30,100% --entropy-threshold 40 --blur-radius 12 --feather-width 32`
+  → writes `/tmp/wallpaper.png` and sibling `/tmp/wallpaper.json` with GLCM metadata
