@@ -43,7 +43,7 @@ pub struct AirArgs {
 
     /// Draw area-name preview glyphs for visual inspection
     #[arg(long)]
-    pub add_text: bool,
+    pub preview: bool,
 }
 
 pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
@@ -165,7 +165,7 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
         analyzed_areas.push(area);
     }
 
-    if args.add_text {
+    if args.preview {
         for area in &analyzed_areas {
             draw_area_preview(&mut wallpaper, area);
         }

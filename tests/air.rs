@@ -36,8 +36,14 @@ fn args(input: &std::path::Path) -> AirArgs {
         entropy_threshold: None,
         blur_radius: None,
         feather_width: None,
-        add_text: false,
+        preview: false,
     }
+}
+
+#[derive(clap::Parser)]
+struct PreviewCli {
+    #[command(flatten)]
+    air: AirArgs,
 }
 
 fn varied_image() -> RgbaImage {
@@ -250,7 +256,7 @@ fn air_cli_knobs_override_config() {
 }
 
 #[test]
-fn air_add_text_draws_centered_glyphs() {
+fn air_preview_draws_centered_glyphs() {
     let tmp = TempDir::new().unwrap();
     let input = tmp.path().join("input.png");
     let plain_output = tmp.path().join("plain.png");
@@ -270,7 +276,7 @@ fn air_add_text_draws_centered_glyphs() {
 
     run_air(args(&input), &plain_config).unwrap();
     let mut preview_args = args(&input);
-    preview_args.add_text = true;
+    preview_args.preview = true;
     run_air(preview_args, &preview_config).unwrap();
 
     let plain = image::open(&plain_output).unwrap().to_rgba8();
@@ -317,7 +323,7 @@ fn air_add_text_draws_centered_glyphs() {
 }
 
 #[test]
-fn air_add_text_tiny_area_does_not_panic() {
+fn air_preview_tiny_area_does_not_panic() {
     let tmp = TempDir::new().unwrap();
     let input = tmp.path().join("input.png");
     let output = tmp.path().join("wallpaper.png");
@@ -326,12 +332,19 @@ fn air_add_text_tiny_area_does_not_panic() {
         .unwrap();
     let config = resolved(&output, (1, 1), vec!["top=0,0,100%,100%".to_string()]);
     let mut preview_args = args(&input);
-    preview_args.add_text = true;
+    preview_args.preview = true;
 
     run_air(preview_args, &config).unwrap();
 
     let wallpaper = image::open(&output).unwrap().to_rgba8();
     assert_eq!(wallpaper.dimensions(), (1, 1));
+}
+
+#[test]
+fn air_preview_flag_is_accepted() {
+    let cli =
+        <PreviewCli as clap::Parser>::try_parse_from(["walrus", "input.png", "--preview"]).unwrap();
+    assert!(cli.air.preview);
 }
 
 #[test]

@@ -104,6 +104,6 @@ All validation errors occur before the rendering pipeline starts, preventing inv
 - `air` uses 16-level, distance-1 horizontal and vertical GLCM entropy. Low-entropy areas preserve the source pixels; high-entropy areas receive blur and feathering
 - Metadata includes the existing palette plus a `glcm` object with `entropy`, `contrast`, `homogeneity`, `dissimilarity`, and `correlation`, and includes `blur_radius`
 - `air` scrim values are recommendations only; `scrim_applied` is false for `air`
-- Optional `--add-text` draws centered alternating `x` and 1px-outline circle glyphs in black or white for visual inspection. It uses direct pixel drawing and no font package; the normal Runt task does not enable it
+- Optional `--preview` draws centered alternating `x` and 1px-outline circle glyphs in black or white for visual inspection. It uses direct pixel drawing and no font package; the normal Runt task does not enable it
 - Smoke run: `cargo run --release --features wallpaper -- air image.png --size 1920x1080 --output /tmp/wallpaper.png --area top=0,0,100%,30 --area left=0,0,30,100% --entropy-threshold 40 --blur-radius 12 --feather-width 32`
   → writes `/tmp/wallpaper.png` and sibling `/tmp/wallpaper.json` with GLCM metadata

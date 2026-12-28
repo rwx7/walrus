@@ -14,7 +14,7 @@ Make `air` preserve as much of the source wallpaper as possible. Low-texture are
 - Keep scrim polarity and alpha as metadata recommendations for `air`; do not apply an automatic scrim in `air`.
 - Expose GLCM entropy, contrast, homogeneity, dissimilarity, and correlation in `air` metadata.
 - Update `air-wallpaper` in `Runtfile` to use a wider feather and the new knobs.
-- Add optional `--add-text` preview drawing for visual inspection. Draw each area name as alternating `x` and 1px-outline circle glyphs, centered in the area, using black or white chosen for contrast. Use direct pixel drawing and no font package.
+- Add optional `--preview` drawing for visual inspection. Draw each area name as alternating `x` and 1px-outline circle glyphs, centered in the area, using black or white chosen for contrast. Use direct pixel drawing and no font package.
 
 ## Non-goals
 
@@ -41,7 +41,7 @@ Make `air` preserve as much of the source wallpaper as possible. Low-texture are
 6. If entropy is below the configured threshold, skip compositing for that area and preserve the source pixels.
 7. If entropy is at or above the threshold, apply the configured blur and feather. Do not apply an automatic scrim in `air`.
 8. Composite areas in configuration order.
-9. If `--add-text` is set, draw each area name as alternating `x` and 1px-outline circle glyphs, centered in its rectangle. Choose black or white by comparing contrast with the area's mean luminance, and clip drawing to the image.
+9. If `--preview` is set, draw each area name as alternating `x` and 1px-outline circle glyphs, centered in its rectangle. Choose black or white by comparing contrast with the area's mean luminance, and clip drawing to the image.
 10. Write the wallpaper and metadata.
 
 ## CLI and metadata
