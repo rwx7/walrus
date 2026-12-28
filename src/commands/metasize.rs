@@ -124,6 +124,7 @@ pub fn run_metasize(args: MetasizeArgs, config: &crate::config::Config) -> Resul
         noise_seed: 0,
         entropy_threshold: config.air.entropy_threshold,
         feather_width: config.air.feather_width,
+        scrim_enabled: true,
     };
 
     // Regions: parse or default

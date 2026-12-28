@@ -1,6 +1,6 @@
 //! `air` command: composite named areas into one wallpaper and write metadata.
 
-use crate::commands::helpers::{AreaOptions, ScrimPolarity, analyze_area, composite_area};
+use crate::commands::helpers::{AreaOptions, ScrimPolarity, analyze_area_glcm, composite_area};
 use crate::config::ResolvedAirConfig;
 use crate::core::dim::Resolution;
 use crate::core::image::{self as core_image, Mode};
@@ -26,6 +26,18 @@ pub struct AirArgs {
     /// Named area spec: name=x,y,width,height (repeatable)
     #[arg(long)]
     pub area: Vec<String>,
+
+    /// GLCM entropy threshold for processing an area
+    #[arg(long)]
+    pub entropy_threshold: Option<f32>,
+
+    /// Blur radius for high-entropy areas
+    #[arg(long)]
+    pub blur_radius: Option<u32>,
+
+    /// Feather width for processed area boundaries
+    #[arg(long)]
+    pub feather_width: Option<u32>,
 }
 
 pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
@@ -48,18 +60,22 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
     let source = core_image::resize_img(&args.input, size.width, size.height, Mode::Fill)
         .with_context(|| format!("Failed to resize input image: {}", args.input))?;
     let mut wallpaper = source.clone();
+    let entropy_threshold = args.entropy_threshold.unwrap_or(resolved.entropy_threshold);
+    let blur_radius = args.blur_radius.unwrap_or(resolved.blur_radius);
+    let feather_width = args.feather_width.unwrap_or(resolved.feather_width);
     let options = AreaOptions {
-        blur_radius: resolved.blur_radius,
+        blur_radius,
         noise_intensity: resolved.noise.intensity,
         noise_probability: resolved.noise.probability,
         noise_seed: resolved.noise.seed,
-        entropy_threshold: resolved.entropy_threshold,
-        feather_width: resolved.feather_width,
+        entropy_threshold,
+        feather_width,
+        scrim_enabled: false,
     };
     let mut area_metadata = Map::new();
 
     for input in areas {
-        let Some(area) = analyze_area(&source, &input, 4)
+        let Some(area) = analyze_area_glcm(&source, &input, 4)
             .with_context(|| format!("Failed to analyze area: {}", input))?
         else {
             eprintln!(
@@ -68,7 +84,11 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
             );
             continue;
         };
-        let scrim_applied = composite_area(&source, &mut wallpaper, &area, &options)?;
+        let scrim_applied = if area.analysis.entropy < options.entropy_threshold {
+            false
+        } else {
+            composite_area(&source, &mut wallpaper, &area, &options)?
+        };
         let analysis = &area.analysis;
         let mut object = Map::new();
         object.insert("spec".to_string(), Value::String(area.spec.clone()));
@@ -102,6 +122,7 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
             "entropy_threshold".to_string(),
             json!(options.entropy_threshold),
         );
+        object.insert("blur_radius".to_string(), json!(options.blur_radius));
         object.insert(
             "scrim".to_string(),
             json!({
@@ -114,6 +135,18 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
         );
         object.insert("scrim_applied".to_string(), Value::Bool(scrim_applied));
         object.insert("feather_width".to_string(), json!(options.feather_width));
+        if let Some(glcm) = &area.glcm {
+            object.insert(
+                "glcm".to_string(),
+                json!({
+                    "entropy": glcm.entropy,
+                    "contrast": glcm.contrast,
+                    "homogeneity": glcm.homogeneity,
+                    "dissimilarity": glcm.dissimilarity,
+                    "correlation": glcm.correlation,
+                }),
+            );
+        }
         object.insert(
             "quantize".to_string(),
             json!({

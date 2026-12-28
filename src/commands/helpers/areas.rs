@@ -1,4 +1,4 @@
-use super::{RegionAnalysis, ScrimPolarity, analyze_region};
+use super::{GlcmStats, RegionAnalysis, ScrimPolarity, analyze_region, calculate_glcm};
 use crate::core::dim::Rect;
 use crate::core::image::{noise_in_place, scale_blur_img_rect, tint_in_place};
 use anyhow::{Context, Result, anyhow};
@@ -16,6 +16,7 @@ pub struct AreaAnalysis {
     pub spec: String,
     pub rect: Rect,
     pub analysis: RegionAnalysis,
+    pub glcm: Option<GlcmStats>,
 }
 
 #[derive(Debug, Clone)]
@@ -26,6 +27,7 @@ pub struct AreaOptions {
     pub noise_seed: u64,
     pub entropy_threshold: f32,
     pub feather_width: u32,
+    pub scrim_enabled: bool,
 }
 
 pub fn is_valid_region_name(name: &str) -> bool {
@@ -74,10 +76,11 @@ fn clamped_rect(rect: Rect, image_width: u32, image_height: u32) -> Option<Rect>
     })
 }
 
-pub fn analyze_area(
+fn analyze_area_impl(
     img: &RgbaImage,
     input: &str,
     num_colors: usize,
+    use_glcm: bool,
 ) -> Result<Option<AreaAnalysis>> {
     let area = parse_area_spec(input)?;
     let rect = Rect::from_percentage_str(&area.spec, img.width(), img.height())
@@ -88,14 +91,38 @@ pub fn analyze_area(
     let section =
         image::imageops::crop_imm(img, rect.x as u32, rect.y as u32, rect.width, rect.height)
             .to_image();
-    let analysis = analyze_region(&section, num_colors)
+    let mut analysis = analyze_region(&section, num_colors)
         .with_context(|| format!("Analysis failed for area {}", area.name))?;
+    let glcm = if use_glcm {
+        let stats = calculate_glcm(&section);
+        analysis.entropy = stats.entropy;
+        Some(stats)
+    } else {
+        None
+    };
     Ok(Some(AreaAnalysis {
         name: area.name,
         spec: area.spec,
         rect,
         analysis,
+        glcm,
     }))
+}
+
+pub fn analyze_area(
+    img: &RgbaImage,
+    input: &str,
+    num_colors: usize,
+) -> Result<Option<AreaAnalysis>> {
+    analyze_area_impl(img, input, num_colors, false)
+}
+
+pub fn analyze_area_glcm(
+    img: &RgbaImage,
+    input: &str,
+    num_colors: usize,
+) -> Result<Option<AreaAnalysis>> {
+    analyze_area_impl(img, input, num_colors, true)
 }
 
 pub fn scrim_needed(entropy: f32, scrim_alpha: f32, threshold: f32) -> bool {
@@ -141,11 +168,12 @@ pub fn composite_area(
         );
     }
 
-    let mut scrim_applied = scrim_needed(
-        area.analysis.entropy,
-        area.analysis.scrim.alpha,
-        options.entropy_threshold,
-    );
+    let mut scrim_applied = options.scrim_enabled
+        && scrim_needed(
+            area.analysis.entropy,
+            area.analysis.scrim.alpha,
+            options.entropy_threshold,
+        );
     if scrim_applied {
         let alpha = (area.analysis.scrim.alpha.clamp(0.0, 1.0) * 255.0) as u8;
         if alpha == 0 {
@@ -214,6 +242,7 @@ mod tests {
             noise_seed: 0,
             entropy_threshold: 40.0,
             feather_width: 0,
+            scrim_enabled: true,
         }
     }
 

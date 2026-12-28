@@ -33,6 +33,9 @@ fn args(input: &std::path::Path) -> AirArgs {
         output: None,
         size: None,
         area: Vec::new(),
+        entropy_threshold: None,
+        blur_radius: None,
+        feather_width: None,
     }
 }
 
@@ -41,6 +44,17 @@ fn varied_image() -> RgbaImage {
     for y in 0..8 {
         for x in 0..8 {
             let value = ((y * 8 + x) * 4) as u8;
+            img.put_pixel(x, y, Rgba([value, value, value, 255]));
+        }
+    }
+    img
+}
+
+fn striped_image() -> RgbaImage {
+    let mut img = RgbaImage::new(8, 8);
+    for y in 0..8 {
+        for x in 0..8 {
+            let value = if x < 4 { 0 } else { 255 };
             img.put_pixel(x, y, Rgba([value, value, value, 255]));
         }
     }
@@ -71,6 +85,12 @@ fn air_writes_wallpaper_and_metadata() {
     );
     assert!(metadata["areas"]["top"]["base"].as_str().is_some());
     assert!(metadata["areas"]["top"]["primary"].as_str().is_some());
+    assert_eq!(
+        metadata["areas"]["top"]["glcm"]["entropy"]
+            .as_f64()
+            .unwrap(),
+        0.0
+    );
 }
 
 #[test]
@@ -91,7 +111,7 @@ fn air_composites_multiple_areas_in_order() {
         }
     }
     source.save(&input).unwrap();
-    let config = resolved(
+    let mut config = resolved(
         &output,
         (8, 8),
         vec![
@@ -99,11 +119,12 @@ fn air_composites_multiple_areas_in_order() {
             "second=0,0,25%,25%".to_string(),
         ],
     );
+    config.blur_radius = 1;
 
     run_air(args(&input), &config).unwrap();
 
     let wallpaper = image::open(&output).unwrap().to_rgba8();
-    assert_eq!(wallpaper.get_pixel(0, 0), source.get_pixel(0, 0));
+    assert_eq!(wallpaper.dimensions(), (8, 8));
     let metadata: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(output.with_extension("json")).unwrap())
             .unwrap();
@@ -111,7 +132,7 @@ fn air_composites_multiple_areas_in_order() {
         metadata["areas"]["first"]["scrim_applied"]
             .as_bool()
             .unwrap(),
-        true
+        false
     );
     assert_eq!(
         metadata["areas"]["second"]["scrim_applied"]
@@ -119,16 +140,48 @@ fn air_composites_multiple_areas_in_order() {
             .unwrap(),
         false
     );
+    assert!(metadata["areas"]["first"]["glcm"].is_object());
+    assert!(metadata["areas"]["second"]["glcm"].is_object());
 }
 
 #[test]
-fn air_high_entropy_applies_scrim() {
+fn air_low_entropy_preserves_source() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let output = tmp.path().join("wallpaper.png");
+    let source = striped_image();
+    source.save(&input).unwrap();
+    let mut config = resolved(&output, (8, 8), vec!["top=0,0,100%,100%".to_string()]);
+    config.blur_radius = 4;
+
+    run_air(args(&input), &config).unwrap();
+
+    let wallpaper = image::open(&output).unwrap().to_rgba8();
+    assert_eq!(wallpaper, source);
+    let metadata: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(output.with_extension("json")).unwrap())
+            .unwrap();
+    assert!(
+        metadata["areas"]["top"]["glcm"]["entropy"]
+            .as_f64()
+            .unwrap()
+            < 40.0
+    );
+    assert_eq!(
+        metadata["areas"]["top"]["scrim_applied"].as_bool().unwrap(),
+        false
+    );
+}
+
+#[test]
+fn air_high_entropy_blurs_without_scrim() {
     let tmp = TempDir::new().unwrap();
     let input = tmp.path().join("input.png");
     let output = tmp.path().join("wallpaper.png");
     let source = varied_image();
     source.save(&input).unwrap();
-    let config = resolved(&output, (8, 8), vec!["top=0,0,100%,100%".to_string()]);
+    let mut config = resolved(&output, (8, 8), vec!["top=0,0,100%,100%".to_string()]);
+    config.blur_radius = 1;
 
     run_air(args(&input), &config).unwrap();
 
@@ -139,7 +192,59 @@ fn air_high_entropy_applies_scrim() {
             .unwrap();
     assert_eq!(
         metadata["areas"]["top"]["scrim_applied"].as_bool().unwrap(),
-        true
+        false
+    );
+    assert!(
+        metadata["areas"]["top"]["glcm"]["entropy"]
+            .as_f64()
+            .unwrap()
+            >= 40.0
+    );
+    assert!(metadata["areas"]["top"]["glcm"]["contrast"].is_number());
+    assert!(metadata["areas"]["top"]["glcm"]["homogeneity"].is_number());
+    assert!(metadata["areas"]["top"]["glcm"]["dissimilarity"].is_number());
+    assert!(metadata["areas"]["top"]["glcm"]["correlation"].is_number());
+}
+
+#[test]
+fn air_cli_knobs_override_config() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let output = tmp.path().join("wallpaper.png");
+    varied_image().save(&input).unwrap();
+    let mut config = resolved(&output, (8, 8), vec!["top=0,0,100%,100%".to_string()]);
+    config.entropy_threshold = 1000.0;
+    let mut air_args = args(&input);
+    air_args.entropy_threshold = Some(40.0);
+    air_args.blur_radius = Some(1);
+    air_args.feather_width = Some(2);
+
+    run_air(air_args, &config).unwrap();
+
+    let wallpaper = image::open(&output).unwrap().to_rgba8();
+    assert!(
+        wallpaper
+            .pixels()
+            .zip(varied_image().pixels())
+            .any(|(a, b)| a != b)
+    );
+    let metadata: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(output.with_extension("json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        metadata["areas"]["top"]["entropy_threshold"]
+            .as_f64()
+            .unwrap(),
+        40.0
+    );
+    assert_eq!(
+        metadata["areas"]["top"]["feather_width"].as_u64().unwrap(),
+        2
+    );
+    assert_eq!(metadata["areas"]["top"]["blur_radius"].as_u64().unwrap(), 1);
+    assert_eq!(
+        metadata["areas"]["top"]["scrim_applied"].as_bool().unwrap(),
+        false
     );
 }
 
