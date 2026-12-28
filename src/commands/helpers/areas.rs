@@ -1,4 +1,7 @@
-use super::{GlcmStats, RegionAnalysis, ScrimPolarity, analyze_region, calculate_glcm};
+use super::{
+    GlcmStats, RegionAnalysis, ScrimPolarity, analyze_region, analyze_region_with_entropy,
+    calculate_glcm,
+};
 use crate::core::dim::Rect;
 use crate::core::image::{noise_in_place, scale_blur_img_rect, tint_in_place};
 use anyhow::{Context, Result, anyhow};
@@ -91,15 +94,16 @@ fn analyze_area_impl(
     let section =
         image::imageops::crop_imm(img, rect.x as u32, rect.y as u32, rect.width, rect.height)
             .to_image();
-    let mut analysis = analyze_region(&section, num_colors)
-        .with_context(|| format!("Analysis failed for area {}", area.name))?;
     let glcm = if use_glcm {
-        let stats = calculate_glcm(&section);
-        analysis.entropy = stats.entropy;
-        Some(stats)
+        Some(calculate_glcm(&section))
     } else {
         None
     };
+    let analysis = match &glcm {
+        Some(stats) => analyze_region_with_entropy(&section, num_colors, stats.entropy),
+        None => analyze_region(&section, num_colors),
+    }
+    .with_context(|| format!("Analysis failed for area {}", area.name))?;
     Ok(Some(AreaAnalysis {
         name: area.name,
         spec: area.spec,

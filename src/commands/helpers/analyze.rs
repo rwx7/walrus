@@ -230,7 +230,17 @@ where
 {
     // GLCM entropy measures spatial texture for text-overlay decisions.
     let entropy = calculate_glcm(img).entropy;
+    analyze_region_with_entropy(img, num_colors, entropy)
+}
 
+pub(crate) fn analyze_region_with_entropy<I>(
+    img: &I,
+    num_colors: usize,
+    entropy: f32,
+) -> Result<RegionAnalysis>
+where
+    I: GenericImageView<Pixel = image::Rgba<u8>>,
+{
     // Quantize for colors
     let quantize = kmeans_image_n(img, num_colors)?;
 
@@ -364,6 +374,7 @@ where
 mod tests {
     use super::super::glcm::calculate_glcm;
     use super::analyze_region;
+    use super::analyze_region_with_entropy;
     use image::{Rgba, RgbaImage};
 
     #[test]
@@ -386,5 +397,12 @@ mod tests {
         let analysis = analyze_region(&stripes, 4).unwrap();
         assert_eq!(analysis.entropy, calculate_glcm(&stripes).entropy);
         assert!(calculate_glcm(&stripes).entropy > calculate_glcm(&checkerboard).entropy);
+    }
+
+    #[test]
+    fn analyze_region_with_entropy_uses_supplied_entropy() {
+        let img = RgbaImage::from_pixel(2, 2, Rgba([100, 100, 100, 255]));
+        let analysis = analyze_region_with_entropy(&img, 4, 123.0).unwrap();
+        assert_eq!(analysis.entropy, 123.0);
     }
 }
