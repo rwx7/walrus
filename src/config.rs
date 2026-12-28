@@ -715,8 +715,6 @@ mod tests {
     }
 }
 
-
-
 // === air command configuration ===
 
 fn default_air_output() -> String {

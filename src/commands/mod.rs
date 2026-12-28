@@ -6,9 +6,9 @@ pub mod render;
 
 // wallpaper feature: wallpaper compositing, pixel analysis, theme generators
 #[cfg(feature = "wallpaper")]
-pub mod airo;
-#[cfg(feature = "wallpaper")]
 pub mod air;
+#[cfg(feature = "wallpaper")]
+pub mod airo;
 #[cfg(feature = "wallpaper")]
 pub mod avg_color;
 #[cfg(feature = "wallpaper")]

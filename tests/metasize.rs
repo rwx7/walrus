@@ -4,8 +4,11 @@
 
 use image::{Rgba, RgbaImage};
 use tempfile::TempDir;
+use walrus::commands::airo::{AiroArgs, run_airo};
+use walrus::commands::helpers::{analyze_area, scrim_needed};
 use walrus::commands::metasize::{MetasizeArgs, run_metasize};
 use walrus::config::Config;
+use walrus::core::image::ImageSource;
 
 fn config() -> Config {
     let mut value = walrus::assets::walrus_config::walrus_config().clone();
@@ -76,8 +79,34 @@ fn metasize_bar_applies_scrim_after_airo() {
     let input = tmp.path().join("input.png");
     let output = tmp.path().join("wallpaper.png");
     alternating_image().save(&input).unwrap();
+    let config = config();
 
-    run_metasize(args(&input, &output, "0,0,100%,4"), &config()).unwrap();
+    run_metasize(args(&input, &output, "0,0,100%,4"), &config).unwrap();
+
+    let expected_output = tmp.path().join("expected.png");
+    run_airo(
+        AiroArgs {
+            input: input.to_string_lossy().into_owned(),
+            output: expected_output.to_string_lossy().into_owned(),
+            mode: "dark".to_string(),
+            size: "8x8".to_string(),
+            bar: "0,0,100%,4".to_string(),
+            output_blurred: String::new(),
+            output_bar: String::new(),
+            config: Some(config.airo.clone()),
+        },
+        Some(ImageSource::RgbaImage(alternating_image())),
+    )
+    .unwrap();
+    let expected_image = image::open(expected_output).unwrap().to_rgba8();
+    let expected_area = analyze_area(&expected_image, "top=0,0,100%,4", 32)
+        .unwrap()
+        .unwrap();
+    let expected_scrim = scrim_needed(
+        expected_area.analysis.entropy,
+        expected_area.analysis.scrim.alpha,
+        10.0,
+    );
 
     let wallpaper = image::open(&output).unwrap().to_rgba8();
     assert_eq!(wallpaper.dimensions(), (8, 8));
@@ -95,5 +124,17 @@ fn metasize_bar_applies_scrim_after_airo() {
             .as_f64()
             .unwrap(),
         10.0
+    );
+    assert!(
+        (metadata["regions"]["top"]["entropy"].as_f64().unwrap()
+            - expected_area.analysis.entropy as f64)
+            .abs()
+            < 0.001
+    );
+    assert_eq!(
+        metadata["regions"]["top"]["scrim_applied"]
+            .as_bool()
+            .unwrap(),
+        expected_scrim
     );
 }

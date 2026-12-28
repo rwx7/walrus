@@ -1,6 +1,6 @@
+use crate::commands::helpers::{AreaOptions, analyze_area, composite_area, parse_area_spec};
 use anyhow::{Context, Result};
 use clap::Parser;
-use crate::commands::helpers::{AreaOptions, analyze_area, composite_area, parse_area_spec};
 use image::ImageFormat;
 use serde_json::{Map, Value, json};
 use std::path::Path;
@@ -138,7 +138,10 @@ pub fn run_metasize(args: MetasizeArgs, config: &crate::config::Config) -> Resul
     for area in regions {
         let parsed = parse_area_spec(&area)?;
         let Some(area_analysis) = analyze_area(&source, &area, 32)? else {
-            eprintln!("Warning: region {} is empty or outside image bounds, skipping", parsed.name);
+            eprintln!(
+                "Warning: region {} is empty or outside image bounds, skipping",
+                parsed.name
+            );
             continue;
         };
         let rect = area_analysis.rect;
@@ -230,15 +233,17 @@ pub fn run_metasize(args: MetasizeArgs, config: &crate::config::Config) -> Resul
                 .context("Failed to write JPEG output")?;
         } else {
             // Use image crate to save (PNG, etc.)
-            output.save_with_format(
-                out_path,
-                ImageFormat::from_extension(ext).unwrap_or(ImageFormat::Png),
-            )
-            .context("Failed to save output wallpaper")?;
+            output
+                .save_with_format(
+                    out_path,
+                    ImageFormat::from_extension(ext).unwrap_or(ImageFormat::Png),
+                )
+                .context("Failed to save output wallpaper")?;
         }
     } else {
         // No extension: default to PNG
-        output.save_with_format(out_path, ImageFormat::Png)
+        output
+            .save_with_format(out_path, ImageFormat::Png)
             .context("Failed to save output wallpaper as PNG")?;
     }
 

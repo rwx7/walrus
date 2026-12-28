@@ -4,9 +4,9 @@ use commands::print::{PrintArgs, run_print};
 use commands::render::{RenderArgs, run_render};
 
 #[cfg(feature = "wallpaper")]
-use commands::airo::{AiroArgs, run_airo};
-#[cfg(feature = "wallpaper")]
 use commands::air::{AirArgs, run_air};
+#[cfg(feature = "wallpaper")]
+use commands::airo::{AiroArgs, run_airo};
 #[cfg(feature = "wallpaper")]
 use commands::avg_color::{AvgColorArgs, run_avg_color};
 #[cfg(feature = "wallpaper")]
