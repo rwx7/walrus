@@ -263,8 +263,7 @@ pub fn scale_blur(input: RgbaImage, radius: u32, shrink_factor: u32) -> Result<R
     resizer.resize(&src_image, &mut shrunk_image, &options)?;
 
     // Step 2: Apply Gaussian blur to the shrunk image
-    let shrunk_buffer = shrunk_image.into_vec();
-    let mut blurred_bytes = shrunk_buffer.clone();
+    let mut blurred_bytes = shrunk_image.into_vec();
 
     let mut blur_image = BlurImageMut::borrow(
         &mut blurred_bytes,

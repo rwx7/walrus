@@ -12,35 +12,35 @@ pub struct GlcmStats {
     pub correlation: f32,
 }
 
-fn luminance_level(pixel: Rgba<u8>) -> usize {
+fn luminance_level(pixel: Rgba<u8>) -> u8 {
     let r = pixel[0] as f32 / 255.0;
     let g = pixel[1] as f32 / 255.0;
     let b = pixel[2] as f32 / 255.0;
     let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    ((luminance * (LEVELS - 1) as f32).round() as usize).min(LEVELS - 1)
+    ((luminance * (LEVELS - 1) as f32).round() as u8).min((LEVELS - 1) as u8)
 }
 
-fn direction_stats<I>(img: &I, horizontal: bool) -> Option<GlcmStats>
-where
-    I: GenericImageView<Pixel = Rgba<u8>>,
-{
+fn direction_stats(width: u32, height: u32, levels: &[u8], horizontal: bool) -> Option<GlcmStats> {
     let mut counts = vec![0u32; LEVELS * LEVELS];
     let mut total = 0u32;
+    let width = width as usize;
+    let height = height as usize;
+    let distance = DISTANCE as usize;
 
     if horizontal {
-        for y in 0..img.height() {
-            for x in 0..img.width().saturating_sub(DISTANCE) {
-                let first = luminance_level(img.get_pixel(x, y));
-                let second = luminance_level(img.get_pixel(x + DISTANCE, y));
+        for y in 0..height {
+            for x in 0..width.saturating_sub(distance) {
+                let first = levels[y * width + x] as usize;
+                let second = levels[y * width + x + distance] as usize;
                 counts[first * LEVELS + second] += 1;
                 total += 1;
             }
         }
     } else {
-        for y in 0..img.height().saturating_sub(DISTANCE) {
-            for x in 0..img.width() {
-                let first = luminance_level(img.get_pixel(x, y));
-                let second = luminance_level(img.get_pixel(x, y + DISTANCE));
+        for y in 0..height.saturating_sub(distance) {
+            for x in 0..width {
+                let first = levels[y * width + x] as usize;
+                let second = levels[(y + distance) * width + x] as usize;
                 counts[first * LEVELS + second] += 1;
                 total += 1;
             }
@@ -124,7 +124,16 @@ pub fn calculate_glcm<I>(img: &I) -> GlcmStats
 where
     I: GenericImageView<Pixel = Rgba<u8>>,
 {
-    match (direction_stats(img, true), direction_stats(img, false)) {
+    let levels: Vec<u8> = img
+        .pixels()
+        .map(|(_, _, pixel)| luminance_level(pixel))
+        .collect();
+    let width = img.width();
+    let height = img.height();
+    match (
+        direction_stats(width, height, &levels, true),
+        direction_stats(width, height, &levels, false),
+    ) {
         (Some(horizontal), Some(vertical)) => average(horizontal, vertical),
         (Some(horizontal), None) => horizontal,
         (None, Some(vertical)) => vertical,
