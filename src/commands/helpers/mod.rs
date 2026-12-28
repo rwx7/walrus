@@ -19,3 +19,8 @@ pub use analyze::*;
 mod areas;
 #[cfg(feature = "wallpaper")]
 pub use areas::*;
+
+#[cfg(feature = "wallpaper")]
+mod glcm;
+#[cfg(feature = "wallpaper")]
+pub use glcm::*;
