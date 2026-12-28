@@ -124,7 +124,7 @@ pixel() {
 
 air-wallpaper() {
 	local IMAGE=~/Pictures/004_2018_05_14_Extremes_Wetter.jpg
-	# 2560x1440 wallpaper; left=0,30%,32,40% centers a 32px-wide bar at 40% height:
+	# 2560x1440 wallpaper; left=0,30%,32,40% places a 32px-wide bar from 30% to 70% height:
 	cargo run --release --features wallpaper -- \
 		air "$IMAGE" --size 2560x1440 --output ~/tmp/wallpaper.png \
 		--area top=0,0,100%,32 \
