@@ -5,8 +5,38 @@
 use image::{Rgba, RgbaImage};
 use tempfile::TempDir;
 use walrus::commands::air::{AirArgs, run_air};
-use walrus::config::{Noise, ResolvedAirConfig};
+use std::collections::BTreeMap;
+use walrus::config::{AirPreset, Noise, ResolvedAirConfig};
 use walrus::core::dim::Resolution;
+
+fn preset_map() -> BTreeMap<String, AirPreset> {
+    BTreeMap::from([
+        (
+            "low".to_string(),
+            AirPreset {
+                blur_radius: 0,
+                feather_width: 0,
+                entropy_threshold: 0.0,
+            },
+        ),
+        (
+            "medium".to_string(),
+            AirPreset {
+                blur_radius: 12,
+                feather_width: 12,
+                entropy_threshold: 40.0,
+            },
+        ),
+        (
+            "high".to_string(),
+            AirPreset {
+                blur_radius: 24,
+                feather_width: 24,
+                entropy_threshold: 80.0,
+            },
+        ),
+    ])
+}
 
 fn resolved(output: &std::path::Path, size: (u32, u32), areas: Vec<String>) -> ResolvedAirConfig {
     ResolvedAirConfig {
@@ -16,15 +46,23 @@ fn resolved(output: &std::path::Path, size: (u32, u32), areas: Vec<String>) -> R
         },
         output: output.to_string_lossy().into_owned(),
         areas,
-        blur_radius: 0,
+        blur_radius: None,
         noise: Noise {
             intensity: 0.0,
             probability: 0.0,
             seed: 0,
         },
-        entropy_threshold: 40.0,
-        feather_width: 0,
+        entropy_threshold: Some(40.0),
+        feather_width: None,
+        default_preset: "low".to_string(),
+        presets: preset_map(),
     }
+}
+
+fn clear_legacy_overrides(config: &mut ResolvedAirConfig) {
+    config.blur_radius = None;
+    config.entropy_threshold = None;
+    config.feather_width = None;
 }
 
 fn args(input: &std::path::Path) -> AirArgs {
@@ -36,6 +74,7 @@ fn args(input: &std::path::Path) -> AirArgs {
         entropy_threshold: None,
         blur_radius: None,
         feather_width: None,
+        preset: None,
         preview: false,
     }
 }
@@ -126,7 +165,7 @@ fn air_composites_multiple_areas_in_order() {
             "second=0,0,25%,25%".to_string(),
         ],
     );
-    config.blur_radius = 1;
+    config.blur_radius = Some(1);
 
     run_air(args(&input), &config).unwrap();
 
@@ -159,7 +198,7 @@ fn air_low_entropy_preserves_source() {
     let source = striped_image();
     source.save(&input).unwrap();
     let mut config = resolved(&output, (8, 8), vec!["top=0,0,100%,100%".to_string()]);
-    config.blur_radius = 4;
+    config.blur_radius = Some(4);
 
     run_air(args(&input), &config).unwrap();
 
@@ -188,7 +227,7 @@ fn air_high_entropy_blurs_without_scrim() {
     let source = varied_image();
     source.save(&input).unwrap();
     let mut config = resolved(&output, (8, 8), vec!["top=0,0,100%,100%".to_string()]);
-    config.blur_radius = 1;
+    config.blur_radius = Some(1);
 
     run_air(args(&input), &config).unwrap();
 
@@ -220,7 +259,7 @@ fn air_cli_knobs_override_config() {
     let output = tmp.path().join("wallpaper.png");
     varied_image().save(&input).unwrap();
     let mut config = resolved(&output, (8, 8), vec!["top=0,0,100%,100%".to_string()]);
-    config.entropy_threshold = 1000.0;
+    config.entropy_threshold = Some(1000.0);
     let mut air_args = args(&input);
     air_args.entropy_threshold = Some(40.0);
     air_args.blur_radius = Some(1);
@@ -361,4 +400,128 @@ fn air_tiny_image_does_not_panic() {
 
     let wallpaper = image::open(&output).unwrap().to_rgba8();
     assert_eq!(wallpaper.dimensions(), (1, 1));
+}
+
+#[test]
+fn air_preset_flag_is_accepted() {
+    let cli = <PreviewCli as clap::Parser>::try_parse_from([
+        "walrus",
+        "input.png",
+        "--preset",
+        "high",
+    ])
+    .unwrap();
+    assert_eq!(cli.air.preset.as_deref(), Some("high"));
+}
+
+#[test]
+fn air_explicit_high_preset_applies_values() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let output = tmp.path().join("wallpaper.png");
+    varied_image().save(&input).unwrap();
+    let mut config = resolved(&output, (8, 8), vec!["top=0,0,100%,100%".to_string()]);
+    clear_legacy_overrides(&mut config);
+    let mut air_args = args(&input);
+    air_args.preset = Some("high".to_string());
+
+    run_air(air_args, &config).unwrap();
+
+    let metadata: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(output.with_extension("json")).unwrap())
+            .unwrap();
+    let area = &metadata["areas"]["top"];
+    assert_eq!(area["preset"].as_str().unwrap(), "high");
+    assert_eq!(area["blur_radius"].as_u64().unwrap(), 24);
+    assert_eq!(area["feather_width"].as_u64().unwrap(), 24);
+    assert_eq!(area["entropy_threshold"].as_f64().unwrap(), 80.0);
+}
+
+#[test]
+fn air_automatic_preset_is_recorded() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let output = tmp.path().join("wallpaper.png");
+    varied_image().save(&input).unwrap();
+    let mut config = resolved(&output, (8, 8), vec!["top=0,0,100%,100%".to_string()]);
+    clear_legacy_overrides(&mut config);
+
+    run_air(args(&input), &config).unwrap();
+
+    let metadata: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(output.with_extension("json")).unwrap())
+            .unwrap();
+    let area = &metadata["areas"]["top"];
+    let entropy = area["entropy"].as_f64().unwrap() as f32;
+    let expected = if entropy >= 80.0 {
+        "high"
+    } else if entropy >= 40.0 {
+        "medium"
+    } else {
+        "low"
+    };
+    assert_eq!(area["preset"].as_str().unwrap(), expected);
+}
+
+#[test]
+fn air_default_low_preserves_source() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let output = tmp.path().join("wallpaper.png");
+    let source = striped_image();
+    source.save(&input).unwrap();
+    let mut config = resolved(&output, (8, 8), vec!["top=0,0,100%,100%".to_string()]);
+    clear_legacy_overrides(&mut config);
+
+    run_air(args(&input), &config).unwrap();
+
+    let wallpaper = image::open(&output).unwrap().to_rgba8();
+    assert_eq!(wallpaper, source);
+    let metadata: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(output.with_extension("json")).unwrap())
+            .unwrap();
+    let area = &metadata["areas"]["top"];
+    assert_eq!(area["preset"].as_str().unwrap(), "low");
+    assert_eq!(area["blur_radius"].as_u64().unwrap(), 0);
+    assert_eq!(area["feather_width"].as_u64().unwrap(), 0);
+}
+
+#[test]
+fn air_cli_knobs_override_preset() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let output = tmp.path().join("wallpaper.png");
+    varied_image().save(&input).unwrap();
+    let mut config = resolved(&output, (8, 8), vec!["top=0,0,100%,100%".to_string()]);
+    clear_legacy_overrides(&mut config);
+    let mut air_args = args(&input);
+    air_args.preset = Some("high".to_string());
+    air_args.entropy_threshold = Some(40.0);
+    air_args.blur_radius = Some(1);
+    air_args.feather_width = Some(2);
+
+    run_air(air_args, &config).unwrap();
+
+    let metadata: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(output.with_extension("json")).unwrap())
+            .unwrap();
+    let area = &metadata["areas"]["top"];
+    assert_eq!(area["preset"].as_str().unwrap(), "high");
+    assert_eq!(area["blur_radius"].as_u64().unwrap(), 1);
+    assert_eq!(area["feather_width"].as_u64().unwrap(), 2);
+    assert_eq!(area["entropy_threshold"].as_f64().unwrap(), 40.0);
+}
+
+#[test]
+fn air_unknown_preset_returns_error() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let output = tmp.path().join("wallpaper.png");
+    varied_image().save(&input).unwrap();
+    let mut config = resolved(&output, (8, 8), vec!["top=0,0,100%,100%".to_string()]);
+    clear_legacy_overrides(&mut config);
+    let mut air_args = args(&input);
+    air_args.preset = Some("missing".to_string());
+
+    assert!(run_air(air_args, &config).is_err());
 }

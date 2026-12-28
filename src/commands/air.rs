@@ -41,6 +41,10 @@ pub struct AirArgs {
     #[arg(long)]
     pub feather_width: Option<u32>,
 
+    /// Named preset for blur, feather, and entropy tuning
+    #[arg(long)]
+    pub preset: Option<String>,
+
     /// Draw area-name preview glyphs for visual inspection
     #[arg(long)]
     pub preview: bool,
@@ -66,20 +70,9 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
     let source = core_image::resize_img(&args.input, size.width, size.height, Mode::Fill)
         .with_context(|| format!("Failed to resize input image: {}", args.input))?;
     let mut wallpaper = source.clone();
-    let entropy_threshold = args
-        .entropy_threshold
-        .or(resolved.entropy_threshold)
-        .unwrap_or(40.0);
-    let blur_radius = args.blur_radius.or(resolved.blur_radius).unwrap_or(12);
-    let feather_width = args.feather_width.or(resolved.feather_width).unwrap_or(12);
-    let options = AreaOptions {
-        blur_radius,
-        noise_intensity: resolved.noise.intensity,
-        noise_probability: resolved.noise.probability,
-        noise_seed: resolved.noise.seed,
-        entropy_threshold,
-        feather_width,
-        scrim_enabled: false,
+    let explicit_preset = match args.preset.as_deref() {
+        Some(name) => Some(resolved.preset_by_name(name)?),
+        None => None,
     };
     let mut area_metadata = Map::new();
     let mut analyzed_areas = Vec::new();
@@ -93,6 +86,31 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
                 input
             );
             continue;
+        };
+        let (preset_name, preset) = match explicit_preset {
+            Some((name, preset)) => (name, preset),
+            None => resolved.preset_for_entropy(area.analysis.entropy)?,
+        };
+        let entropy_threshold = args
+            .entropy_threshold
+            .or(resolved.entropy_threshold)
+            .unwrap_or(preset.entropy_threshold);
+        let blur_radius = args
+            .blur_radius
+            .or(resolved.blur_radius)
+            .unwrap_or(preset.blur_radius);
+        let feather_width = args
+            .feather_width
+            .or(resolved.feather_width)
+            .unwrap_or(preset.feather_width);
+        let options = AreaOptions {
+            blur_radius,
+            noise_intensity: resolved.noise.intensity,
+            noise_probability: resolved.noise.probability,
+            noise_seed: resolved.noise.seed,
+            entropy_threshold,
+            feather_width,
+            scrim_enabled: false,
         };
         let scrim_applied = if area.analysis.entropy < options.entropy_threshold {
             false
@@ -127,6 +145,7 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
             "tertiary".to_string(),
             Value::String(analysis.quantize.tertiary.clone()),
         );
+        object.insert("preset".to_string(), Value::String(preset_name.to_string()));
         object.insert("entropy".to_string(), json!(analysis.entropy));
         object.insert(
             "entropy_threshold".to_string(),
