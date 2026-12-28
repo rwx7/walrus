@@ -869,7 +869,9 @@ impl UserAirConfig {
                 if name < other_name && preset.entropy_threshold == other.entropy_threshold {
                     return Err(anyhow!(
                         "Air presets '{}' and '{}' have duplicate entropy threshold {}",
-                        name, other_name, preset.entropy_threshold
+                        name,
+                        other_name,
+                        preset.entropy_threshold
                     ));
                 }
             }

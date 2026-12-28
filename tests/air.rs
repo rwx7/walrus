@@ -3,9 +3,9 @@
 #![cfg(feature = "wallpaper")]
 
 use image::{Rgba, RgbaImage};
+use std::collections::BTreeMap;
 use tempfile::TempDir;
 use walrus::commands::air::{AirArgs, run_air};
-use std::collections::BTreeMap;
 use walrus::config::{AirPreset, Noise, ResolvedAirConfig};
 use walrus::core::dim::Resolution;
 
@@ -404,13 +404,9 @@ fn air_tiny_image_does_not_panic() {
 
 #[test]
 fn air_preset_flag_is_accepted() {
-    let cli = <PreviewCli as clap::Parser>::try_parse_from([
-        "walrus",
-        "input.png",
-        "--preset",
-        "high",
-    ])
-    .unwrap();
+    let cli =
+        <PreviewCli as clap::Parser>::try_parse_from(["walrus", "input.png", "--preset", "high"])
+            .unwrap();
     assert_eq!(cli.air.preset.as_deref(), Some("high"));
 }
 
@@ -524,4 +520,38 @@ fn air_unknown_preset_returns_error() {
     air_args.preset = Some("missing".to_string());
 
     assert!(run_air(air_args, &config).is_err());
+}
+
+#[test]
+fn air_legacy_fields_override_preset() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let output = tmp.path().join("wallpaper.png");
+    varied_image().save(&input).unwrap();
+    let user: walrus::config::UserAirConfig = serde_json::from_value(serde_json::json!({
+        "size": "8x8",
+        "blur_radius": 7,
+        "feather_width": 9,
+        "entropy_threshold": 40.0
+    }))
+    .unwrap();
+    let mut config = user.resolve().unwrap();
+    assert_eq!(config.blur_radius, Some(7));
+    assert_eq!(config.feather_width, Some(9));
+    assert_eq!(config.entropy_threshold, Some(40.0));
+    config.output = output.to_string_lossy().into_owned();
+    config.areas = vec!["top=0,0,100%,100%".to_string()];
+    let mut air_args = args(&input);
+    air_args.preset = Some("high".to_string());
+
+    run_air(air_args, &config).unwrap();
+
+    let metadata: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(output.with_extension("json")).unwrap())
+            .unwrap();
+    let area = &metadata["areas"]["top"];
+    assert_eq!(area["preset"].as_str().unwrap(), "high");
+    assert_eq!(area["blur_radius"].as_u64().unwrap(), 7);
+    assert_eq!(area["feather_width"].as_u64().unwrap(), 9);
+    assert_eq!(area["entropy_threshold"].as_f64().unwrap(), 40.0);
 }
