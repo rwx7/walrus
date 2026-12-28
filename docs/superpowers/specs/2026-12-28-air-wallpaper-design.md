@@ -6,9 +6,12 @@ Replace the current `air` command with a small wallpaper generator. One invocati
 
 `metasize` should reuse the same region analysis and scrim compositing behavior instead of only reporting entropy and scrim recommendations.
 
+The generated metadata is also the input for choosing Waybar text colors with sufficient contrast on the transparent bars.
+
 ## Goals
 
 - `air` writes one full-size wallpaper and one JSON metadata file.
+- Metadata includes the analyzed palette and scrim values needed to choose legible Waybar text colors.
 - Multiple areas are supported, including several areas on the same edge.
 - Area geometry uses the `metasize` format: `name=x,y,width,height`, with pixel or percentage values.
 - Each area is analyzed for entropy and scrim polarity before its visual effects are applied.
@@ -20,6 +23,7 @@ Replace the current `air` command with a small wallpaper generator. One invocati
 
 - Do not preserve the old `air-bar.png`, `air-lockscreen.png`, or `air-theme.json` outputs.
 - Do not build the proposed later lockscreen pipeline in this change.
+- Do not generate Waybar configuration or choose text colors automatically; the user makes that choice from the metadata.
 - Do not refactor `airo` into a general multi-bar pipeline.
 - Add no new dependencies.
 
@@ -54,7 +58,7 @@ Replace the old `air.bar` and `air.lockscreen` configuration with area and scrim
 5. If entropy is at or above the configured threshold, blend the recommended scrim color into the processed area. Use the recommended alpha; do not invent a different color model.
 6. Composite the processed area into the full wallpaper. Feather boundaries that face the wallpaper interior. Boundaries on the screen edge remain hard. Clamp the feather width to the area dimensions.
 7. Composite areas in configuration order. Later areas overwrite earlier areas where they overlap.
-8. Save the wallpaper and metadata. Metadata includes each area's spec, resolved rectangle, entropy, threshold, scrim polarity, scrim alpha, whether a scrim was applied, and feather width.
+8. Save the wallpaper and metadata. Metadata includes each area's spec, resolved rectangle, analyzed base and UI palette colors, entropy, threshold, scrim polarity, scrim alpha, whether a scrim was applied, and feather width.
 
 ## `metasize` integration
 
