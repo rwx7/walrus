@@ -35,5 +35,3 @@ pub fn run_cmd(args: &[&str]) -> Result<()> {
 // strategy: return_index | return_value | exec_value
 // header: key, value, description
 // key, value, description ...
-
-

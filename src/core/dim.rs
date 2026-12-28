@@ -72,5 +72,3 @@ pub fn parse_dim(s: &str) -> Option<(u32, u32)> {
     let height = parts[1].parse::<u32>().ok()?;
     Some((width, height))
 }
-
-

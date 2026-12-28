@@ -249,7 +249,11 @@ pub fn build_theme_json(source_hex: &str, dark: bool) -> Result<String> {
     let argb = hex_to_argb(source_hex)?;
     let builder = ThemeBuilder::with_source(argb).variant(Variant::TonalSpot);
     let theme = builder.build();
-    let scheme = if dark { &theme.schemes.dark } else { &theme.schemes.light };
+    let scheme = if dark {
+        &theme.schemes.dark
+    } else {
+        &theme.schemes.light
+    };
     let palette = scheme_to_palette(scheme);
     let metadata = Metadata {
         source_color: source_hex.to_string(),

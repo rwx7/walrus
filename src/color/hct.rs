@@ -1349,5 +1349,3 @@ mod tests {
         assert!(perceptual_mid.chroma() >= 0.0); // Basic sanity check
     }
 }
-
-

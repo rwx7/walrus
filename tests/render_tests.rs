@@ -91,8 +91,14 @@ fn test_template_filename_containing_equals_is_not_split_into_output_and_templat
     let (code, stdout, stderr) = run_render_at(dir.path(), &["a=b.j2"]);
     assert_eq!(code, 0, "got: {stderr}");
     assert_eq!(stdout, "X");
-    assert!(!dir.path().join("a").exists(), "stray output file was written");
-    assert_eq!(fs::read_to_string(dir.path().join("b.j2")).unwrap(), "WRONG");
+    assert!(
+        !dir.path().join("a").exists(),
+        "stray output file was written"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join("b.j2")).unwrap(),
+        "WRONG"
+    );
 }
 
 #[test]
@@ -112,7 +118,11 @@ fn test_bad_trusted_paths_entry_in_config_is_reported_as_a_warning() {
     // A config typo must not fail the run, and must not stay silent either: the x_parse
     // error tells the user to pass --trust-path, which is not what is wrong here.
     let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("cfg.json"), r#"{"trusted_paths": ["/walrus/nope"]}"#).unwrap();
+    fs::write(
+        dir.path().join("cfg.json"),
+        r#"{"trusted_paths": ["/walrus/nope"]}"#,
+    )
+    .unwrap();
     fs::write(dir.path().join("t.j2"), "hi").unwrap();
     let (code, stdout, stderr) = run_render_at(dir.path(), &["--config", "cfg.json", "t.j2"]);
     assert_eq!(code, 0, "got: {stderr}");
@@ -342,22 +352,28 @@ fn render_reports_the_line_that_failed() {
     let dir = tempfile::tempdir().unwrap();
     let bad = dir.path().join("bad.j2");
     std::fs::write(&bad, "line1\nline2\nline3\nline4\n{{ 1 | m_add }}\n").unwrap();
-    let output = Command::new(format!("{}/target/debug/walrus", env!("CARGO_MANIFEST_DIR")))
-        .args(["render", "bad.j2"])
-        .current_dir(dir.path())
-        .output()
-        .unwrap();
+    let output = Command::new(format!(
+        "{}/target/debug/walrus",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .args(["render", "bad.j2"])
+    .current_dir(dir.path())
+    .output()
+    .unwrap();
     let err = String::from_utf8_lossy(&output.stderr);
     assert!(err.contains("Context around line 5"), "got: {err}");
 }
 
 fn run_render_at(cwd: &std::path::Path, args: &[&str]) -> (i32, String, String) {
-    let output = Command::new(format!("{}/target/debug/walrus", env!("CARGO_MANIFEST_DIR")))
-        .arg("render")
-        .args(args)
-        .current_dir(cwd)
-        .output()
-        .expect("failed to run render command");
+    let output = Command::new(format!(
+        "{}/target/debug/walrus",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .arg("render")
+    .args(args)
+    .current_dir(cwd)
+    .output()
+    .expect("failed to run render command");
     (
         output.status.code().unwrap_or(-1),
         String::from_utf8_lossy(&output.stdout).to_string(),

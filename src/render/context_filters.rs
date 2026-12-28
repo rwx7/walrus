@@ -271,7 +271,9 @@ mod tests {
 
     #[test]
     fn x_parse_rejects_format_prefixed_untrusted_path() {
-        let err = render("{{ 'yaml::/etc/passwd' | x_parse }}").unwrap_err().to_string();
+        let err = render("{{ 'yaml::/etc/passwd' | x_parse }}")
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("NOT TRUSTED"), "got: {err}");
     }
 

@@ -454,9 +454,10 @@ pub fn register_filters(env: &mut Environment<'_>) {
                 // characters, so the check is on the value kind, not on try_iter succeeding.
                 // A mixed call (list plus extra colors) keeps the list and drops the extras.
                 let candidate_values: Vec<Value> = match args.first() {
-                    Some(first) if first.kind() == minijinja::value::ValueKind::Seq => {
-                        first.try_iter().map(|items| items.collect()).unwrap_or_default()
-                    }
+                    Some(first) if first.kind() == minijinja::value::ValueKind::Seq => first
+                        .try_iter()
+                        .map(|items| items.collect())
+                        .unwrap_or_default(),
                     Some(_) => args.to_vec(),
                     None => Vec::new(),
                 };
@@ -510,7 +511,10 @@ mod tests {
             "{{ '#FF0000' | c_set_alpha_trunc(1.5) | c_hexa }}",
         ] {
             let tmpl = env.template_from_str(src).unwrap();
-            assert!(tmpl.render(minijinja::context! {}).is_err(), "{src} should error");
+            assert!(
+                tmpl.render(minijinja::context! {}).is_err(),
+                "{src} should error"
+            );
         }
     }
 

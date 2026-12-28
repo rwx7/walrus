@@ -123,13 +123,19 @@ pixel() {
 }
 
 air-wallpaper() {
-	local IMAGE=~/Pictures/004_2018_05_14_Extremes_Wetter.jpg
-	# 2560x1440 wallpaper; left=0,30%,32,40% places a 32px-wide bar from 30% to 70% height:
-	cargo run --release --features wallpaper -- \
-		air "$IMAGE" --size 2560x1440 --output ~/tmp/wallpaper.png \
-		--area top=0,0,100%,32 \
+	# uniform
+	#local IMAGE="$HOME/Pictures/Покинута_обсерваторія.jpg"
+	# high entropy image
+	local IMAGE="/home/bbb/Pictures/grayish-tilles-h7n5nk37268i1.jpeg"
+	local EXE=target/release/walrus
+	# 2560x1440 wallpaper; left=0,30%,32,40% places a 32px-wide bar from 30% to 70% height
+	$EXE air "$IMAGE" --size 2560x1440 --output ~/tmp/wallpaper.png \
+		--area top_left=0,0,20%,32 \
+		--area top_center=30%,0,40%,32 \
+		--area top_right=80%,0,20%,32 \
 		--area left=0,30%,32,40% \
 		--entropy-threshold 40 \
 		--blur-radius 12 \
-		--feather-width 32
+		--feather-width 32 \
+		--preview
 }

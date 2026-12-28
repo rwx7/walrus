@@ -221,5 +221,3 @@ impl std::str::FromStr for EasingCurve {
 pub fn get_easing_curve(curve: EasingCurve) -> (f64, f64, f64, f64) {
     curve.control_points()
 }
-
-

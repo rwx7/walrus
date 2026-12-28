@@ -383,7 +383,14 @@ pub fn scale_blur_img_rect(
     let offset_y = (rect.y - exp_y_i) as u32 + ((desired_h.saturating_sub(exp_h)) / 2);
 
     // Final crop to desired rect size
-    let cropped = image::imageops::crop_imm(&blurred_expanded, offset_x, offset_y, rect.width, rect.height).to_image();
+    let cropped = image::imageops::crop_imm(
+        &blurred_expanded,
+        offset_x,
+        offset_y,
+        rect.width,
+        rect.height,
+    )
+    .to_image();
 
     Ok(cropped)
 }

@@ -1,13 +1,9 @@
 //! Shared region-rect parsing (px or percent) used by airo-adjacent commands.
 
-use crate::core::dim::{parse_dim, Rect};
-use anyhow::{anyhow, Result};
+use crate::core::dim::{Rect, parse_dim};
+use anyhow::{Result, anyhow};
 
-pub fn parse_region_rect(
-    spec: &str,
-    total_width: u32,
-    total_height: u32,
-) -> Result<Rect> {
+pub fn parse_region_rect(spec: &str, total_width: u32, total_height: u32) -> Result<Rect> {
     let r = Rect::from_percentage_str(spec, total_width, total_height)
         .ok_or_else(|| anyhow!("Invalid region spec: '{}'", spec))?;
     Ok(r)
