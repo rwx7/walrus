@@ -1,3 +1,4 @@
+use super::glcm::calculate_glcm;
 use crate::color::hct;
 use anyhow::{Context, Result};
 use image::GenericImageView;
@@ -227,8 +228,8 @@ pub fn analyze_region<I>(img: &I, num_colors: usize) -> Result<RegionAnalysis>
 where
     I: GenericImageView<Pixel = image::Rgba<u8>>,
 {
-    // Calculate entropy directly from image pixels (no intermediate buffer)
-    let entropy = crate::commands::avg_color::calculate_entropy_from_image(img);
+    // GLCM entropy measures spatial texture for text-overlay decisions.
+    let entropy = calculate_glcm(img).entropy;
 
     // Quantize for colors
     let quantize = kmeans_image_n(img, num_colors)?;
@@ -356,5 +357,34 @@ where
         polarity,
         // Round to 2 decimal places for clean UI handling.
         alpha: (final_alpha * 100.0).round() / 100.0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::glcm::calculate_glcm;
+    use super::analyze_region;
+    use image::{Rgba, RgbaImage};
+
+    #[test]
+    fn analyze_region_uses_glcm_entropy() {
+        let mut checkerboard = RgbaImage::new(8, 8);
+        let mut stripes = RgbaImage::new(8, 8);
+        for y in 0..8 {
+            for x in 0..8 {
+                let checker_value = if (x + y) % 2 == 0 { 0 } else { 255 };
+                let stripe_value = if x < 4 { 0 } else { 255 };
+                checkerboard.put_pixel(
+                    x,
+                    y,
+                    Rgba([checker_value, checker_value, checker_value, 255]),
+                );
+                stripes.put_pixel(x, y, Rgba([stripe_value, stripe_value, stripe_value, 255]));
+            }
+        }
+
+        let analysis = analyze_region(&stripes, 4).unwrap();
+        assert_eq!(analysis.entropy, calculate_glcm(&stripes).entropy);
+        assert!(calculate_glcm(&stripes).entropy > calculate_glcm(&checkerboard).entropy);
     }
 }

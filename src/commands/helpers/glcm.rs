@@ -1,4 +1,4 @@
-use image::{Rgba, RgbaImage};
+use image::{GenericImageView, Rgba};
 
 const LEVELS: usize = 16;
 const DISTANCE: u32 = 1;
@@ -12,7 +12,7 @@ pub struct GlcmStats {
     pub correlation: f32,
 }
 
-fn luminance_level(pixel: &Rgba<u8>) -> usize {
+fn luminance_level(pixel: Rgba<u8>) -> usize {
     let r = pixel[0] as f32 / 255.0;
     let g = pixel[1] as f32 / 255.0;
     let b = pixel[2] as f32 / 255.0;
@@ -20,7 +20,10 @@ fn luminance_level(pixel: &Rgba<u8>) -> usize {
     ((luminance * (LEVELS - 1) as f32).round() as usize).min(LEVELS - 1)
 }
 
-fn direction_stats(img: &RgbaImage, horizontal: bool) -> Option<GlcmStats> {
+fn direction_stats<I>(img: &I, horizontal: bool) -> Option<GlcmStats>
+where
+    I: GenericImageView<Pixel = Rgba<u8>>,
+{
     let mut counts = vec![0u32; LEVELS * LEVELS];
     let mut total = 0u32;
 
@@ -117,7 +120,10 @@ fn average(first: GlcmStats, second: GlcmStats) -> GlcmStats {
     }
 }
 
-pub fn calculate_glcm(img: &RgbaImage) -> GlcmStats {
+pub fn calculate_glcm<I>(img: &I) -> GlcmStats
+where
+    I: GenericImageView<Pixel = Rgba<u8>>,
+{
     match (direction_stats(img, true), direction_stats(img, false)) {
         (Some(horizontal), Some(vertical)) => average(horizontal, vertical),
         (Some(horizontal), None) => horizontal,

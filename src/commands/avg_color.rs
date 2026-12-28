@@ -27,41 +27,6 @@ pub struct AvgColorArgs {
     pub area: Vec<String>,
 }
 
-/// Calculates how busy an area is based on luminance distribution.
-/// This is the optimized version that directly computes from pixel data
-/// without creating intermediate buffers.
-pub fn calculate_entropy_from_image<I>(img: &I) -> f32
-where
-    I: GenericImageView<Pixel = image::Rgba<u8>>,
-{
-    let mut histogram = [0u32; 256];
-    let mut total = 0u32;
-
-    // Compute luminance histogram directly from pixels (Rec. 709 weights)
-    for (_x, _y, pixel) in img.pixels() {
-        let l = (0.299 * pixel[0] as f32 + 0.587 * pixel[1] as f32 + 0.114 * pixel[2] as f32) as u8;
-        histogram[l as usize] += 1;
-        total += 1;
-    }
-
-    if total == 0 {
-        return 0.0;
-    }
-
-    let total_f32 = total as f32;
-    let mut entropy = 0.0;
-
-    for &count in &histogram {
-        if count > 0 {
-            let p = count as f32 / total_f32;
-            entropy -= p * p.log2();
-        }
-    }
-
-    // Normalize to 0-100 (max entropy for 256 levels is 8 bits)
-    (entropy / 8.0 * 100.0).min(100.0)
-}
-
 pub fn run_avg_color(args: AvgColorArgs) -> Result<()> {
     let mut results_obj = serde_json::Map::new();
     let img = image::open(&args.wallpaper)
