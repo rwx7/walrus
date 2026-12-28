@@ -6,7 +6,7 @@ use anyhow::{Result, anyhow};
 use config::{self as config_crate, Config as ConfigBuilder, Environment, File};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 /// Alignment options for band positioning along the bar axis
@@ -721,10 +721,6 @@ fn default_air_output() -> String {
     "wallpaper.png".to_string()
 }
 
-fn default_air_blur_radius() -> u32 {
-    12
-}
-
 fn default_air_noise() -> Noise {
     Noise {
         intensity: 0.0,
@@ -733,12 +729,44 @@ fn default_air_noise() -> Noise {
     }
 }
 
-fn default_air_entropy_threshold() -> f32 {
-    40.0
+fn default_air_default_preset() -> String {
+    "low".to_string()
 }
 
-fn default_air_feather_width() -> u32 {
-    12
+fn default_air_presets() -> BTreeMap<String, AirPreset> {
+    BTreeMap::from([
+        (
+            "low".to_string(),
+            AirPreset {
+                blur_radius: 0,
+                feather_width: 0,
+                entropy_threshold: 0.0,
+            },
+        ),
+        (
+            "medium".to_string(),
+            AirPreset {
+                blur_radius: 12,
+                feather_width: 12,
+                entropy_threshold: 40.0,
+            },
+        ),
+        (
+            "high".to_string(),
+            AirPreset {
+                blur_radius: 24,
+                feather_width: 24,
+                entropy_threshold: 80.0,
+            },
+        ),
+    ])
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct AirPreset {
+    pub blur_radius: u32,
+    pub feather_width: u32,
+    pub entropy_threshold: f32,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -749,14 +777,18 @@ pub struct UserAirConfig {
     pub output: String,
     #[serde(default)]
     pub areas: Vec<String>,
-    #[serde(default = "default_air_blur_radius")]
-    pub blur_radius: u32,
+    #[serde(default)]
+    pub blur_radius: Option<u32>,
     #[serde(default = "default_air_noise")]
     pub noise: Noise,
-    #[serde(default = "default_air_entropy_threshold")]
-    pub entropy_threshold: f32,
-    #[serde(default = "default_air_feather_width")]
-    pub feather_width: u32,
+    #[serde(default)]
+    pub entropy_threshold: Option<f32>,
+    #[serde(default)]
+    pub feather_width: Option<u32>,
+    #[serde(default = "default_air_default_preset")]
+    pub default_preset: String,
+    #[serde(default = "default_air_presets")]
+    pub presets: BTreeMap<String, AirPreset>,
 }
 
 impl Default for UserAirConfig {
@@ -765,10 +797,12 @@ impl Default for UserAirConfig {
             size: None,
             output: default_air_output(),
             areas: Vec::new(),
-            blur_radius: default_air_blur_radius(),
+            blur_radius: None,
             noise: default_air_noise(),
-            entropy_threshold: default_air_entropy_threshold(),
-            feather_width: default_air_feather_width(),
+            entropy_threshold: None,
+            feather_width: None,
+            default_preset: default_air_default_preset(),
+            presets: default_air_presets(),
         }
     }
 }
@@ -778,10 +812,35 @@ pub struct ResolvedAirConfig {
     pub size: dim::Resolution,
     pub output: String,
     pub areas: Vec<String>,
-    pub blur_radius: u32,
+    pub blur_radius: Option<u32>,
     pub noise: Noise,
-    pub entropy_threshold: f32,
-    pub feather_width: u32,
+    pub entropy_threshold: Option<f32>,
+    pub feather_width: Option<u32>,
+    pub default_preset: String,
+    pub presets: BTreeMap<String, AirPreset>,
+}
+
+impl ResolvedAirConfig {
+    pub fn preset_by_name<'a>(&'a self, name: &str) -> Result<(&'a str, &'a AirPreset)> {
+        self.presets
+            .get_key_value(name)
+            .map(|(name, preset)| (name.as_str(), preset))
+            .ok_or_else(|| anyhow!("Unknown air preset '{}'", name))
+    }
+
+    pub fn preset_for_entropy<'a>(&'a self, entropy: f32) -> Result<(&'a str, &'a AirPreset)> {
+        let selected = self
+            .presets
+            .iter()
+            .filter(|(_, preset)| preset.entropy_threshold <= entropy)
+            .max_by(|(_, left), (_, right)| {
+                left.entropy_threshold.total_cmp(&right.entropy_threshold)
+            });
+        match selected {
+            Some((name, preset)) => Ok((name.as_str(), preset)),
+            None => self.preset_by_name(&self.default_preset),
+        }
+    }
 }
 
 impl UserAirConfig {
@@ -793,6 +852,28 @@ impl UserAirConfig {
         let size: dim::Resolution = size_str
             .parse()
             .map_err(|_| anyhow!("Invalid size format: '{}'", size_str))?;
+        if !self.presets.contains_key(&self.default_preset) {
+            return Err(anyhow!(
+                "Air default preset '{}' is not defined",
+                self.default_preset
+            ));
+        }
+        for (name, preset) in &self.presets {
+            if !preset.entropy_threshold.is_finite() {
+                return Err(anyhow!(
+                    "Air preset '{}' has a non-finite entropy threshold",
+                    name
+                ));
+            }
+            for (other_name, other) in &self.presets {
+                if name < other_name && preset.entropy_threshold == other.entropy_threshold {
+                    return Err(anyhow!(
+                        "Air presets '{}' and '{}' have duplicate entropy threshold {}",
+                        name, other_name, preset.entropy_threshold
+                    ));
+                }
+            }
+        }
         Ok(ResolvedAirConfig {
             size,
             output: self.output.clone(),
@@ -801,6 +882,8 @@ impl UserAirConfig {
             noise: self.noise.clone(),
             entropy_threshold: self.entropy_threshold,
             feather_width: self.feather_width,
+            default_preset: self.default_preset.clone(),
+            presets: self.presets.clone(),
         })
     }
 }
@@ -840,10 +923,71 @@ mod air_tests {
         let resolved = cfg.air.resolve().unwrap();
         assert_eq!(resolved.output, "wallpaper.png");
         assert_eq!(resolved.areas, vec!["left=0,0,38%,100%"]);
-        assert_eq!(resolved.blur_radius, 12);
+        assert_eq!(resolved.blur_radius, Some(12));
         assert_eq!(resolved.noise.intensity, 0.0);
-        assert_eq!(resolved.entropy_threshold, 40.0);
-        assert_eq!(resolved.feather_width, 12);
+        assert_eq!(resolved.entropy_threshold, Some(40.0));
+        assert_eq!(resolved.feather_width, Some(12));
         assert_eq!(resolved.size.width, 1920);
+    }
+
+    #[test]
+    fn air_preset_defaults_and_selection() {
+        let mut value = crate::assets::walrus_config::walrus_config().clone();
+        value["air"]["size"] = serde_json::json!("8x8");
+        let cfg: crate::config::WalrusConfig = serde_json::from_value(value).unwrap();
+        let resolved = cfg.air.resolve().unwrap();
+
+        assert_eq!(resolved.presets["low"].blur_radius, 0);
+        assert_eq!(resolved.presets["low"].feather_width, 0);
+        assert_eq!(resolved.presets["low"].entropy_threshold, 0.0);
+        assert_eq!(resolved.presets["medium"].blur_radius, 12);
+        assert_eq!(resolved.presets["high"].feather_width, 24);
+        assert_eq!(resolved.preset_for_entropy(39.0).unwrap().0, "low");
+        assert_eq!(resolved.preset_for_entropy(40.0).unwrap().0, "medium");
+        assert_eq!(resolved.preset_for_entropy(79.0).unwrap().0, "medium");
+        assert_eq!(resolved.preset_for_entropy(80.0).unwrap().0, "high");
+        assert_eq!(resolved.preset_for_entropy(-1.0).unwrap().0, "low");
+    }
+
+    #[test]
+    fn air_preset_rejects_duplicate_thresholds() {
+        let mut value = crate::assets::walrus_config::walrus_config().clone();
+        value["air"]["size"] = serde_json::json!("8x8");
+        value["air"]["presets"]["duplicate"] = serde_json::json!({
+            "blur_radius": 1,
+            "feather_width": 1,
+            "entropy_threshold": 40.0
+        });
+        let cfg: crate::config::WalrusConfig = serde_json::from_value(value).unwrap();
+
+        assert!(cfg.air.resolve().is_err());
+    }
+
+    #[test]
+    fn air_user_presets_merge() {
+        let file = tempfile::Builder::new().suffix(".json").tempfile().unwrap();
+        let override_json = serde_json::json!({
+            "air": {
+                "size": "8x8",
+                "presets": {
+                    "medium": {
+                        "blur_radius": 7,
+                        "feather_width": 12,
+                        "entropy_threshold": 40.0
+                    },
+                    "custom": {
+                        "blur_radius": 3,
+                        "feather_width": 4,
+                        "entropy_threshold": 60.0
+                    }
+                }
+            }
+        });
+        std::fs::write(file.path(), override_json.to_string()).unwrap();
+        let config = crate::config::load_config(Some(file.path().to_str().unwrap())).unwrap();
+        let resolved = config.air.resolve().unwrap();
+
+        assert_eq!(resolved.presets["medium"].blur_radius, 7);
+        assert_eq!(resolved.preset_for_entropy(60.0).unwrap().0, "custom");
     }
 }

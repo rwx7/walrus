@@ -122,8 +122,8 @@ pub fn run_metasize(args: MetasizeArgs, config: &crate::config::Config) -> Resul
         noise_intensity: 0.0,
         noise_probability: 0.0,
         noise_seed: 0,
-        entropy_threshold: config.air.entropy_threshold,
-        feather_width: config.air.feather_width,
+        entropy_threshold: config.air.entropy_threshold.unwrap_or(40.0),
+        feather_width: config.air.feather_width.unwrap_or(12),
         scrim_enabled: true,
     };
 

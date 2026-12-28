@@ -66,9 +66,12 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
     let source = core_image::resize_img(&args.input, size.width, size.height, Mode::Fill)
         .with_context(|| format!("Failed to resize input image: {}", args.input))?;
     let mut wallpaper = source.clone();
-    let entropy_threshold = args.entropy_threshold.unwrap_or(resolved.entropy_threshold);
-    let blur_radius = args.blur_radius.unwrap_or(resolved.blur_radius);
-    let feather_width = args.feather_width.unwrap_or(resolved.feather_width);
+    let entropy_threshold = args
+        .entropy_threshold
+        .or(resolved.entropy_threshold)
+        .unwrap_or(40.0);
+    let blur_radius = args.blur_radius.or(resolved.blur_radius).unwrap_or(12);
+    let feather_width = args.feather_width.or(resolved.feather_width).unwrap_or(12);
     let options = AreaOptions {
         blur_radius,
         noise_intensity: resolved.noise.intensity,
