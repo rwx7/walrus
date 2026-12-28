@@ -28,7 +28,7 @@ pub struct AreaOptions {
     pub feather_width: u32,
 }
 
-fn valid_region_name(name: &str) -> bool {
+pub fn is_valid_region_name(name: &str) -> bool {
     let mut chars = name.chars();
     let Some(first) = chars.next() else {
         return false;
@@ -40,7 +40,7 @@ pub fn parse_area_spec(input: &str) -> Result<AreaSpec> {
     let (name, spec) = input
         .split_once('=')
         .ok_or_else(|| anyhow!("Invalid area format: {}", input))?;
-    if !valid_region_name(name) {
+    if !is_valid_region_name(name) {
         return Err(anyhow!("Invalid area name: {}", name));
     }
     if spec.is_empty() {

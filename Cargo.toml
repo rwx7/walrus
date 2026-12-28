@@ -65,6 +65,10 @@ name = "air"
 required-features = ["wallpaper"]
 
 [[test]]
+name = "metasize"
+required-features = ["wallpaper"]
+
+[[test]]
 name = "gen_kitty"
 required-features = ["wallpaper"]
 

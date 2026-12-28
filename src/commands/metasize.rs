@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use clap::Parser;
-use image::{GenericImageView, ImageFormat};
+use crate::commands::helpers::{AreaOptions, analyze_area, composite_area, parse_area_spec};
+use image::ImageFormat;
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
@@ -111,10 +112,19 @@ pub fn run_metasize(args: MetasizeArgs, config: &crate::config::Config) -> Resul
         tmp_resized_str
     };
 
-    // Load final image once for analysis and saving
-    let img = image::open(&final_image_path)
-        .with_context(|| format!("Failed to open processed image: {}", final_image_path))?;
-    let (img_w, img_h) = img.dimensions();
+    // Analyze and composite the final image after any optional airo processing.
+    let source = image::open(&final_image_path)
+        .with_context(|| format!("Failed to open processed image: {}", final_image_path))?
+        .to_rgba8();
+    let mut output = source.clone();
+    let options = AreaOptions {
+        blur_radius: 0,
+        noise_intensity: 0.0,
+        noise_probability: 0.0,
+        noise_seed: 0,
+        entropy_threshold: config.air.entropy_threshold,
+        feather_width: config.air.feather_width,
+    };
 
     // Regions: parse or default
     let regions = if args.region.is_empty() {
@@ -126,71 +136,45 @@ pub fn run_metasize(args: MetasizeArgs, config: &crate::config::Config) -> Resul
     let mut regions_map = Map::new();
 
     for area in regions {
-        // split into name and spec
-        let (name, spec) = match area.split_once('=') {
-            Some((n, s)) => (n.to_string(), s.to_string()),
-            None => return Err(anyhow::anyhow!("Invalid region format: {}", area)),
+        let parsed = parse_area_spec(&area)?;
+        let Some(area_analysis) = analyze_area(&source, &area, 32)? else {
+            eprintln!("Warning: region {} is empty or outside image bounds, skipping", parsed.name);
+            continue;
         };
-
-        if !is_valid_region_name(&name) {
-            return Err(anyhow::anyhow!("Invalid region name"));
-        }
-
-        // resolve rect
-        let rect = crate::core::dim::Rect::from_percentage_str(&spec, img_w, img_h)
-            .ok_or_else(|| anyhow::anyhow!("Invalid region spec: {}", spec))?;
-
-        let px_x = rect.x.max(0);
-        let px_y = rect.y.max(0);
-        let mut px_w = rect.width;
-        let mut px_h = rect.height;
-
-        if px_x as u32 >= img_w || px_y as u32 >= img_h {
-            eprintln!("Warning: region {} is outside image bounds, skipping", name);
-            continue;
-        }
-        px_w = px_w.min(img_w - px_x as u32);
-        px_h = px_h.min(img_h - px_y as u32);
-        if px_w == 0 || px_h == 0 {
-            eprintln!(
-                "Warning: region {} has zero area after clamping, skipping",
-                name
-            );
-            continue;
-        }
-
+        let rect = area_analysis.rect;
         eprintln!(
             "Processing region '{}' at ({}, {}) size {}x{}",
-            name, px_x, px_y, px_w, px_h
+            parsed.name, rect.x, rect.y, rect.width, rect.height
         );
-        let section = img.view(px_x as u32, px_y as u32, px_w, px_h).to_image();
-
-        let analysis = crate::commands::helpers::analyze_region(&section, 32)
-            .with_context(|| format!("Analysis failed for region {}", name))?;
+        let scrim_applied = composite_area(&source, &mut output, &area_analysis, &options)?;
+        let analysis = &area_analysis.analysis;
 
         let mut region_obj = Map::new();
-        region_obj.insert("spec".to_string(), Value::String(spec.clone()));
+        region_obj.insert(
+            "spec".to_string(),
+            Value::String(area_analysis.spec.clone()),
+        );
         region_obj.insert(
             "rect".to_string(),
             json!({"x": rect.x, "y": rect.y, "width": rect.width, "height": rect.height}),
         );
-        region_obj.insert("base".to_string(), Value::String(analysis.quantize.base));
+        region_obj.insert(
+            "base".to_string(),
+            Value::String(analysis.quantize.base.clone()),
+        );
         region_obj.insert(
             "primary".to_string(),
-            Value::String(analysis.quantize.primary),
+            Value::String(analysis.quantize.primary.clone()),
         );
         region_obj.insert(
             "secondary".to_string(),
-            Value::String(analysis.quantize.secondary),
+            Value::String(analysis.quantize.secondary.clone()),
         );
         region_obj.insert(
             "tertiary".to_string(),
-            Value::String(analysis.quantize.tertiary),
+            Value::String(analysis.quantize.tertiary.clone()),
         );
-        region_obj.insert(
-            "entropy".to_string(),
-            Value::Number(serde_json::Number::from_f64(analysis.entropy as f64).unwrap()),
-        );
+        region_obj.insert("entropy".to_string(), json!(analysis.entropy));
         region_obj.insert(
             "scrim".to_string(),
             json!({"polarity": match analysis.scrim.polarity {
@@ -198,12 +182,18 @@ pub fn run_metasize(args: MetasizeArgs, config: &crate::config::Config) -> Resul
                 crate::commands::helpers::ScrimPolarity::White => "#ffffff",
             }, "alpha": analysis.scrim.alpha}),
         );
+        region_obj.insert("scrim_applied".to_string(), Value::Bool(scrim_applied));
+        region_obj.insert(
+            "entropy_threshold".to_string(),
+            json!(options.entropy_threshold),
+        );
+        region_obj.insert("feather_width".to_string(), json!(options.feather_width));
         region_obj.insert(
             "quantize".to_string(),
-            json!({"palette": analysis.quantize.quantize_hex, "counts": analysis.quantize.quantize_counts}),
+            json!({"palette": analysis.quantize.quantize_hex.clone(), "counts": analysis.quantize.quantize_counts.clone()}),
         );
 
-        regions_map.insert(name, Value::Object(region_obj));
+        regions_map.insert(area_analysis.name.clone(), Value::Object(region_obj));
     }
 
     // Build metadata
@@ -229,7 +219,7 @@ pub fn run_metasize(args: MetasizeArgs, config: &crate::config::Config) -> Resul
             let file = std::fs::File::create(out_path)
                 .context("Failed to create output wallpaper file")?;
             let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(file, quality);
-            let rgba = img.to_rgb8();
+            let rgba = image::DynamicImage::ImageRgba8(output.clone()).to_rgb8();
             encoder
                 .encode(
                     &rgba,
@@ -240,7 +230,7 @@ pub fn run_metasize(args: MetasizeArgs, config: &crate::config::Config) -> Resul
                 .context("Failed to write JPEG output")?;
         } else {
             // Use image crate to save (PNG, etc.)
-            img.save_with_format(
+            output.save_with_format(
                 out_path,
                 ImageFormat::from_extension(ext).unwrap_or(ImageFormat::Png),
             )
@@ -248,7 +238,7 @@ pub fn run_metasize(args: MetasizeArgs, config: &crate::config::Config) -> Resul
         }
     } else {
         // No extension: default to PNG
-        img.save_with_format(out_path, ImageFormat::Png)
+        output.save_with_format(out_path, ImageFormat::Png)
             .context("Failed to save output wallpaper as PNG")?;
     }
 
@@ -263,14 +253,7 @@ pub fn run_metasize(args: MetasizeArgs, config: &crate::config::Config) -> Resul
 
 /// Validate region name: start with ASCII letter, then ASCII alnum or underscore
 pub fn is_valid_region_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    if let Some(first) = chars.next() {
-        if !first.is_ascii_alphabetic() {
-            return false;
-        }
-        return chars.all(|c| c.is_ascii_alphanumeric() || c == '_');
-    }
-    false
+    crate::commands::helpers::is_valid_region_name(name)
 }
 
 #[cfg(test)]
