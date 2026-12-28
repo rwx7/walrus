@@ -10,7 +10,7 @@ Add `--preset` to `air` for named tuning of blur radius, feather width, and entr
 - Store `air.presets` in the embedded configuration and the user's `~/.config/walrus/config.jsonc`.
 - Use each preset's `blur_radius`, `feather_width`, and `entropy_threshold`.
 - Keep the existing CLI knobs as explicit overrides.
-- Leave `airo`, `metasize`, and other commands unchanged.
+- Leave `airo` and other command behavior unchanged. `metasize` may receive a compatibility-only fallback for optional legacy air fields.
 
 ## Non-goals
 
@@ -59,6 +59,7 @@ These values are proposed defaults and are open for correction during design app
 - The selected preset's `entropy_threshold` remains the compositing gate.
 - CLI `--blur-radius`, `--feather-width`, and `--entropy-threshold` override the selected preset values.
 - Keep existing top-level air fields as compatibility overrides for old JSONC files; fresh defaults come from the preset map.
+- Because those legacy fields become optional, `metasize` uses the existing defaults `entropy_threshold = 40.0` and `feather_width = 12` when they are absent. This is a compatibility-only change with no behavior change.
 
 ## Testing
 
@@ -68,4 +69,4 @@ Extend `tests/air.rs` for explicit presets, automatic nearest-lower selection, l
 
 - Exact serde representation and merge behavior for the preset map.
 - Error messages for unknown presets and duplicate thresholds.
-- Test placement and any compatibility adjustments for old top-level fields.
+- Test placement and compatibility adjustments for old top-level fields, including the `metasize` fallback.
