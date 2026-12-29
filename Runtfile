@@ -17,10 +17,18 @@ install() {
 	install -m755 target/x86_64-unknown-linux-musl/release/walrus ~/.cargo/bin/walrus
 }
 
+# Copy the render filter reference into the project render skill
+sync-filters-doc() {
+	local dst=".agents/skills/walrus-render/references/filters.md"
+	mkdir -p "$(dirname "$dst")"
+	cp doc/filters.md "$dst"
+}
+
 # Local binary install
 binstall() {
 	cargo build --release --target x86_64-unknown-linux-musl --features walrus-full
 	cp target/x86_64-unknown-linux-musl/release/walrus $DOTFILES/scripts/bin/.
+	sync-filters-doc
 }
 
 fix() {
