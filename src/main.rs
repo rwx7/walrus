@@ -168,9 +168,6 @@ fn main() {
             if let Some(o) = &args.output {
                 air.output = o.clone();
             }
-            if !args.area.is_empty() {
-                air.areas = args.area.clone();
-            }
             let resolved = match air.resolve() {
                 Ok(r) => r,
                 Err(e) => {
