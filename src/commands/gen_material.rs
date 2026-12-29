@@ -243,32 +243,6 @@ fn output_json(theme: &Theme, pretty: bool) -> Result<String> {
     }
 }
 
-/// Build and serialize a Material theme (tonal_spot variant) from a source hex.
-/// Shared by `gen-material`-shape consumers (e.g. `air`). `dark` picks the scheme.
-pub fn build_theme_json(source_hex: &str, dark: bool) -> Result<String> {
-    let argb = hex_to_argb(source_hex)?;
-    let builder = ThemeBuilder::with_source(argb).variant(Variant::TonalSpot);
-    let theme = builder.build();
-    let scheme = if dark {
-        &theme.schemes.dark
-    } else {
-        &theme.schemes.light
-    };
-    let palette = scheme_to_palette(scheme);
-    let metadata = Metadata {
-        source_color: source_hex.to_string(),
-        variant: "tonal_spot".to_string(),
-        mode: if dark { Mode::Dark } else { Mode::Light },
-        format: "json".to_string(),
-    };
-    let theme = Theme {
-        metadata,
-        palette,
-        custom: None,
-    };
-    output_json(&theme, true)
-}
-
 pub fn run_gen_material(args: Args) -> Result<()> {
     let custom_pairs = args
         .custom
@@ -540,22 +514,5 @@ mod tests {
             "#112233"
         );
         assert!(!accent.get("blend").and_then(|b| b.as_bool()).unwrap());
-    }
-
-    #[test]
-    fn build_theme_json_shape_and_mode() {
-        let dark = build_theme_json("#6750a4", true).unwrap();
-        let v: serde_json::Value = serde_json::from_str(&dark).unwrap();
-        assert_eq!(v["metadata"]["source_color"], "#6750a4");
-        assert_eq!(v["metadata"]["variant"], "tonal_spot");
-        assert_eq!(v["metadata"]["mode"], "dark");
-        assert!(v["palette"]["primary"].as_str().unwrap().starts_with('#'));
-        assert!(v["palette"]["surface"].as_str().is_some());
-        assert!(v.get("custom").is_none());
-
-        let light = build_theme_json("#6750a4", false).unwrap();
-        let lv: serde_json::Value = serde_json::from_str(&light).unwrap();
-        assert_eq!(lv["metadata"]["mode"], "light");
-        assert_ne!(v["palette"]["primary"], lv["palette"]["primary"]);
     }
 }
