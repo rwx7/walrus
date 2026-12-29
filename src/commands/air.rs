@@ -112,11 +112,11 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
             feather_width,
             scrim_enabled: false,
         };
-        let scrim_applied = if area.analysis.entropy < options.entropy_threshold {
-            false
-        } else {
-            composite_area(&source, &mut wallpaper, &area, &options)?
-        };
+        // Scrim stays a metadata recommendation for air (see the GLCM
+        // design); composite_area owns the entropy gate, so low-entropy
+        // areas are preserved exactly and scrim_applied is computed, not
+        // hardcoded.
+        let scrim_applied = composite_area(&source, &mut wallpaper, &area, &options)?;
         let analysis = &area.analysis;
         let mut object = Map::new();
         object.insert("spec".to_string(), Value::String(area.spec.clone()));

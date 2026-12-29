@@ -139,6 +139,12 @@ pub fn composite_area(
     area: &AreaAnalysis,
     options: &AreaOptions,
 ) -> Result<bool> {
+    // The helper owns the entropy gate: below the threshold the area is
+    // preserved exactly, for both callers. This replaces the caller’s
+    // pre-check and keeps blur, feather, and scrim decisions in one place.
+    if area.analysis.entropy < options.entropy_threshold {
+        return Ok(false);
+    }
     let Some(rect) = clamped_rect(area.rect, source.width(), source.height()) else {
         return Ok(false);
     };
@@ -297,6 +303,27 @@ mod tests {
         let mut output = source.clone();
         let applied = composite_area(&source, &mut output, &area, &options()).unwrap();
         assert!(!applied);
+        assert_eq!(output, source);
+    }
+
+    #[test]
+    fn below_threshold_preserves_source_even_with_blur_and_scrim() {
+        let mut source = RgbaImage::new(8, 8);
+        for y in 0..8 {
+            for x in 0..8 {
+                let value = if x < 4 { 0 } else { 255 };
+                source.put_pixel(x, y, Rgba([value, value, value, 255]));
+            }
+        }
+        let area = analyze_area(&source, "top=0,0,100%,100%", 4)
+            .unwrap()
+            .unwrap();
+        assert!(area.analysis.entropy < 40.0);
+        let mut opts = options();
+        opts.blur_radius = 2;
+        opts.feather_width = 0;
+        let mut output = source.clone();
+        assert!(!composite_area(&source, &mut output, &area, &opts).unwrap());
         assert_eq!(output, source);
     }
 
