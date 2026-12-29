@@ -385,4 +385,22 @@ mod tests {
         composite_area(&source, &mut output, &area, &opts).unwrap();
         assert_eq!(output.dimensions(), (2, 2));
     }
+
+    #[test]
+    fn valid_area_names_are_accepted() {
+        assert!(is_valid_region_name("top_left"));
+        assert!(is_valid_region_name("A1"));
+        assert!(is_valid_region_name("a"));
+        assert!(!is_valid_region_name("1start"));
+        assert!(!is_valid_region_name("bad-name"));
+        assert!(!is_valid_region_name("has space"));
+        assert!(!is_valid_region_name(""));
+    }
+
+    #[test]
+    fn invalid_area_names_are_rejected_by_parse() {
+        assert!(parse_area_spec("1start=0,0,10%,10%").is_err());
+        assert!(parse_area_spec("bad-name=0,0,10%,10%").is_err());
+        assert!(parse_area_spec("=0,0,10%,10%").is_err());
+    }
 }

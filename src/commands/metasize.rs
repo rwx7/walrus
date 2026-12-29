@@ -257,11 +257,6 @@ pub fn run_metasize(args: MetasizeArgs, config: &crate::config::Config) -> Resul
     Ok(())
 }
 
-/// Validate region name: start with ASCII letter, then ASCII alnum or underscore
-pub fn is_valid_region_name(name: &str) -> bool {
-    crate::commands::helpers::is_valid_region_name(name)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -274,20 +269,5 @@ mod tests {
         assert_eq!(r.y, 10);
         assert_eq!(r.width, 100);
         assert_eq!(r.height, 50);
-    }
-
-    #[test]
-    fn test_valid_region_names() {
-        assert!(is_valid_region_name("top_left"));
-        assert!(is_valid_region_name("A1"));
-        assert!(is_valid_region_name("a"));
-    }
-
-    #[test]
-    fn test_invalid_region_names() {
-        assert!(!is_valid_region_name("1start"));
-        assert!(!is_valid_region_name("bad-name"));
-        assert!(!is_valid_region_name("has space"));
-        assert!(!is_valid_region_name(""));
     }
 }
