@@ -134,7 +134,7 @@ air-wallpaper() {
 	# uniform
 	#local IMAGE="$HOME/Pictures/Покинута_обсерваторія.jpg"
 	# high entropy image
-	local IMAGE="/home/bbb/Pictures/grayish-tilles-h7n5nk37268i1.jpeg"
+	local IMAGE="${1:-$HOME/Pictures/grayish-tilles-h7n5nk37268i1.jpeg}"
 	local EXE=target/release/walrus
 	# 2560x1440 wallpaper; left=0,30%,32,40% places a 32px-wide bar from 30% to 70% height
 	$EXE air "$IMAGE" --size 2560x1440 --output ~/tmp/wallpaper.png \
