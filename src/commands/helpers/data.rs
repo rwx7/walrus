@@ -237,11 +237,7 @@ pub fn resolve_path(v: &Value, path: &str) -> Option<Value> {
         } else {
             match cur {
                 Value::Object(map) => {
-                    if let Some(next) = map.get(part) {
-                        cur = next;
-                    } else {
-                        return None;
-                    }
+                    cur = map.get(part)?;
                 }
                 _ => return None,
             }

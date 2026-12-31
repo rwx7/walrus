@@ -125,10 +125,7 @@ fn air_writes_wallpaper_and_metadata() {
         serde_json::from_str(&std::fs::read_to_string(output.with_extension("json")).unwrap())
             .unwrap();
     assert_eq!(metadata["areas"]["top"]["entropy"].as_f64().unwrap(), 0.0);
-    assert_eq!(
-        metadata["areas"]["top"]["scrim_applied"].as_bool().unwrap(),
-        false
-    );
+    assert!(!metadata["areas"]["top"]["scrim_applied"].as_bool().unwrap());
     assert!(metadata["areas"]["top"]["base"].as_str().is_some());
     assert!(metadata["areas"]["top"]["primary"].as_str().is_some());
     assert_eq!(
@@ -174,17 +171,15 @@ fn air_composites_multiple_areas_in_order() {
     let metadata: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(output.with_extension("json")).unwrap())
             .unwrap();
-    assert_eq!(
-        metadata["areas"]["first"]["scrim_applied"]
+    assert!(
+        !metadata["areas"]["first"]["scrim_applied"]
             .as_bool()
-            .unwrap(),
-        false
+            .unwrap()
     );
-    assert_eq!(
-        metadata["areas"]["second"]["scrim_applied"]
+    assert!(
+        !metadata["areas"]["second"]["scrim_applied"]
             .as_bool()
-            .unwrap(),
-        false
+            .unwrap()
     );
     assert!(metadata["areas"]["first"]["glcm"].is_object());
     assert!(metadata["areas"]["second"]["glcm"].is_object());
@@ -213,10 +208,7 @@ fn air_low_entropy_preserves_source() {
             .unwrap()
             < 40.0
     );
-    assert_eq!(
-        metadata["areas"]["top"]["scrim_applied"].as_bool().unwrap(),
-        false
-    );
+    assert!(!metadata["areas"]["top"]["scrim_applied"].as_bool().unwrap());
 }
 
 #[test]
@@ -236,10 +228,7 @@ fn air_high_entropy_blurs_without_scrim() {
     let metadata: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(output.with_extension("json")).unwrap())
             .unwrap();
-    assert_eq!(
-        metadata["areas"]["top"]["scrim_applied"].as_bool().unwrap(),
-        false
-    );
+    assert!(!metadata["areas"]["top"]["scrim_applied"].as_bool().unwrap());
     assert!(
         metadata["areas"]["top"]["glcm"]["entropy"]
             .as_f64()
@@ -288,10 +277,7 @@ fn air_cli_knobs_override_config() {
         2
     );
     assert_eq!(metadata["areas"]["top"]["blur_radius"].as_u64().unwrap(), 1);
-    assert_eq!(
-        metadata["areas"]["top"]["scrim_applied"].as_bool().unwrap(),
-        false
-    );
+    assert!(!metadata["areas"]["top"]["scrim_applied"].as_bool().unwrap());
 }
 
 #[test]

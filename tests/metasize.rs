@@ -58,11 +58,10 @@ fn metasize_applies_threshold_scrim_and_metadata() {
     let metadata: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(output.with_extension("json")).unwrap())
             .unwrap();
-    assert_eq!(
+    assert!(
         metadata["regions"]["top"]["scrim_applied"]
             .as_bool()
-            .unwrap(),
-        true
+            .unwrap()
     );
     assert_eq!(
         metadata["regions"]["top"]["entropy_threshold"]
@@ -113,11 +112,10 @@ fn metasize_bar_applies_scrim_after_airo() {
     let metadata: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(output.with_extension("json")).unwrap())
             .unwrap();
-    assert_eq!(
+    assert!(
         metadata["regions"]["top"]["scrim_applied"]
             .as_bool()
-            .unwrap(),
-        true
+            .unwrap()
     );
     assert_eq!(
         metadata["regions"]["top"]["entropy_threshold"]

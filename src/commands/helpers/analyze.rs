@@ -197,7 +197,7 @@ where
     })?;
 
     // Prefer the more saturated (visually vibrant) colors in order
-    let mut colors = vec![
+    let mut colors = [
         (semantic_primary, primary_hct),
         (semantic_secondary, secondary_hct),
         (semantic_tertiary, tertiary_hct),
@@ -277,7 +277,7 @@ pub struct ScrimResult {
 /// # Arguments
 /// * `img` - A GenericImageView of the region.
 /// * `stride` - The sampling interval. Use 1 for maximum precision,
-///              or higher (e.g., 8, 16) for better performance on large regions.
+///   or higher (e.g., 8, 16) for better performance on large regions.
 pub fn calculate_optimal_scrim<I>(img: &I, stride: usize) -> ScrimResult
 where
     I: GenericImageView<Pixel = image::Rgba<u8>>,

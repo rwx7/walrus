@@ -87,8 +87,8 @@ pub fn run_render(args: RenderArgs, config: &Config) -> Result<()> {
             None => (None, arg.clone()),
         };
 
-        let src = if template_file.starts_with("str::") {
-            TemplateSource::Literal(template_file[5..].to_string())
+        let src = if let Some(stripped) = template_file.strip_prefix("str::") {
+            TemplateSource::Literal(stripped.to_string())
         } else {
             TemplateSource::File(template_file.clone())
         };

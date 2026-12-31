@@ -259,7 +259,6 @@ pub fn run_metasize(args: MetasizeArgs, config: &crate::config::Config) -> Resul
 
 #[cfg(test)]
 mod tests {
-    use super::*;
 
     #[test]
     fn test_resolve_rect_from_percentage_spec() {

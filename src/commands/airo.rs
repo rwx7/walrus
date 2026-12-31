@@ -97,8 +97,8 @@ fn step_blur_bars(is_enabled: bool, args: BlurBarsArgs) -> Result<BlurResult> {
             &mut img.clone(),
             args.bar_rect.x.try_into().unwrap(),
             args.bar_rect.y.try_into().unwrap(),
-            args.bar_rect.width.try_into().unwrap(),
-            args.bar_rect.height.try_into().unwrap(),
+            args.bar_rect.width,
+            args.bar_rect.height,
         )
         .to_image()
     } else {
@@ -748,8 +748,6 @@ fn load_image_source(source: &ImageSource) -> Result<&RgbaImage> {
     }
 }
 
-/// Load a DynamicImage from an ImageSource (in-memory only, returns owned image)
-
 /// Save an image to a temporary file if debug mode is enabled, or return in-memory variant
 fn save_or_memory(img: RgbaImage, temp_name: &str, is_debug: bool) -> Result<ImageSource> {
     if is_debug {
@@ -841,7 +839,7 @@ fn run_airo_inner(args: AiroArgs, image: Option<ImageSource>) -> Result<()> {
         // Load and resize the image to target dimensions
         let img = load_image_source(&image_to_use)?;
         let resized =
-            core_image::resize_img_buffer(&img, size.width, size.height, core_image::Mode::Fill)?;
+            core_image::resize_img_buffer(img, size.width, size.height, core_image::Mode::Fill)?;
         save_or_memory(resized, "01_base_resized.png", is_debug)?
     });
 
@@ -963,7 +961,7 @@ fn run_airo_inner(args: AiroArgs, image: Option<ImageSource>) -> Result<()> {
         // save bar separately and skip compositing
         time!("Saving bar image...", {
             let bar_img = load_image_source(&current)?;
-            core_image::save_rgba_image(&bar_img, &args.output_bar)
+            core_image::save_rgba_image(bar_img, &args.output_bar)
                 .context("Failed to save bar image")?;
         });
         current = background; // Use background as final image since bar is saved separately
@@ -972,7 +970,7 @@ fn run_airo_inner(args: AiroArgs, image: Option<ImageSource>) -> Result<()> {
     // 11. Save Final Image
     time!("Saving final image...", {
         let final_img = load_image_source(&current)?;
-        core_image::save_rgba_image(&final_img, output_file)
+        core_image::save_rgba_image(final_img, output_file)
             .context("Failed to save final image")?;
     });
 

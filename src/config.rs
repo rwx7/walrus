@@ -389,8 +389,7 @@ impl UserAiroConfig {
     /// - An absolute pixel count: "100"
     fn parse_dimension(s: &str, total: u32) -> Result<u32> {
         let s = s.trim();
-        if s.ends_with('%') {
-            let percent_str = &s[..s.len() - 1];
+        if let Some(percent_str) = s.strip_suffix('%') {
             let percent: f32 = percent_str
                 .parse()
                 .map_err(|_| anyhow!("Invalid percentage value: {}", s))?;
@@ -828,7 +827,7 @@ impl ResolvedAirConfig {
             .ok_or_else(|| anyhow!("Unknown air preset '{}'", name))
     }
 
-    pub fn preset_for_entropy<'a>(&'a self, entropy: f32) -> Result<(&'a str, &'a AirPreset)> {
+    pub fn preset_for_entropy(&self, entropy: f32) -> Result<(&str, &AirPreset)> {
         let selected = self
             .presets
             .iter()

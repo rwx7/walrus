@@ -582,9 +582,6 @@ pub fn svg_to_rgba_buffer(svg_str: &str) -> Result<RgbaImage> {
     Ok(img_buffer)
 }
 
-/// Helper to save FIR buffers via 'image' crate
-// `save_fir_image` removed — it was unused after refactor.
-
 #[cfg(test)]
 mod tests {
     use super::*;

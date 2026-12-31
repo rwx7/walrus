@@ -75,47 +75,45 @@ pub fn cmd_prioritize(opts: PrioritizeOpts) -> Result<()> {
 
                 // Read files in subdirectory
                 if let Ok(sub_entries) = fs::read_dir(&subdir_path) {
-                    for sub_entry_result in sub_entries {
-                        if let Ok(sub_entry) = sub_entry_result {
-                            let file_path = sub_entry.path();
+                    for sub_entry in sub_entries.flatten() {
+                        let file_path = sub_entry.path();
 
-                            // Only process files
-                            if !file_path.is_file() {
-                                continue;
+                        // Only process files
+                        if !file_path.is_file() {
+                            continue;
+                        }
+
+                        let file_name = match file_path.file_name() {
+                            Some(n) => n.to_string_lossy().to_string(),
+                            None => continue,
+                        };
+
+                        // Parse filename
+                        if let Some((prefix, priority)) = parse_filename(
+                            &file_name,
+                            opts.default_priority,
+                            &opts.priority_separator,
+                        ) {
+                            // Check if parsed prefix matches any provided PREFIX
+                            let mut matches = false;
+                            for provided_prefix in &opts.prefixes {
+                                if prefix_matches(&prefix, provided_prefix) {
+                                    matches = true;
+                                    break;
+                                }
                             }
 
-                            let file_name = match file_path.file_name() {
-                                Some(n) => n.to_string_lossy().to_string(),
-                                None => continue,
-                            };
+                            if matches {
+                                let abs_dir = subdir_path.to_string_lossy().to_string();
+                                let mode_str = get_file_mode(&file_path);
 
-                            // Parse filename
-                            if let Some((prefix, priority)) = parse_filename(
-                                &file_name,
-                                opts.default_priority,
-                                &opts.priority_separator,
-                            ) {
-                                // Check if parsed prefix matches any provided PREFIX
-                                let mut matches = false;
-                                for provided_prefix in &opts.prefixes {
-                                    if prefix_matches(&prefix, provided_prefix) {
-                                        matches = true;
-                                        break;
-                                    }
-                                }
-
-                                if matches {
-                                    let abs_dir = subdir_path.to_string_lossy().to_string();
-                                    let mode_str = get_file_mode(&file_path);
-
-                                    all_files.push(FilePriority {
-                                        priority,
-                                        prefix,
-                                        filename: file_name,
-                                        abs_dir,
-                                        mode: mode_str,
-                                    });
-                                }
+                                all_files.push(FilePriority {
+                                    priority,
+                                    prefix,
+                                    filename: file_name,
+                                    abs_dir,
+                                    mode: mode_str,
+                                });
                             }
                         }
                     }
@@ -128,10 +126,7 @@ pub fn cmd_prioritize(opts: PrioritizeOpts) -> Result<()> {
     // Group by prefix
     let mut grouped: HashMap<String, Vec<FilePriority>> = HashMap::new();
     for file in all_files {
-        grouped
-            .entry(file.prefix.clone())
-            .or_insert_with(Vec::new)
-            .push(file);
+        grouped.entry(file.prefix.clone()).or_default().push(file);
     }
 
     // Sort each group by priority ASC, then filename, then abs_dir
