@@ -634,14 +634,23 @@ time!("Applying my effect...", {
 - Color utilities: `src/core/color.rs`
 - Image utilities: `src/core/image.rs`
 
-## `air` command (waybar / swaylock)
+## `air` command (Waybar wallpaper treatment)
 
-`air` is a separate command from `airo` (which stays untouched). One run writes two outputs:
+`air` is a separate command from `airo` (which stays untouched). One run resizes
+the source, treats named areas, writes the composited full-size wallpaper, and
+writes a sidecar `.json` with per-area metadata.
 
-- `air-bar.png` — single opaque waybar strip, full width x `[air.bar].height` px. Each named region is blurred
-  (`scale_blur_img_rect`) and pasted over a wallpaper-crop base; gaps between regions keep the wallpaper crop.
-  Per-region `noise_intensity` (0 = skipped) adds noise.
-- `air-lockscreen.png` — swaylock full image: downscale to `[air.lockscreen].pixel_size`, upscale back (nearest),
-  then darken overlay at `[air.lockscreen].darken_rgba` / `.darken_alpha`. No blur, no scrim for the full image.
+- Automatic mode evaluates glyph-scale contrast per area. Already-legible areas
+  keep their pixels untouched.
+- Blur is applied only when a bar-scaled candidate materially improves local
+  legibility pass rate or required scrim alpha. Radius is in final output pixels.
+- Scrims are never baked into the wallpaper. Metadata includes both polarities:
+  `scrim.light_text` (dark scrim) and `scrim.dark_text` (light scrim), with CSS-ready
+  alpha values rounded up to two decimals.
+- `--preset` selects an optional manual blur/feather override; `--blur-radius` and
+  `--feather-width` override individual values. The legacy `--entropy-threshold`
+  flag is accepted as a deprecated no-op.
 
-Config lives under `[air]` in `walrus_config.toml`; CLI overrides `--output-dir`, `--size`, `--mode` only.
+See `docs/superpowers/specs/2027-01-01-air-contrast-design.md` for the algorithm
+and metadata schema. Shared area analysis and scrim compositing remain in
+`src/commands/helpers/areas.rs` for `metasize`.

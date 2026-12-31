@@ -1,16 +1,18 @@
 //! `air` command: composite named areas into one wallpaper and write metadata.
 
 use crate::commands::helpers::{
-    AreaOptions, ScrimPolarity, analyze_area_glcm, composite_area, draw_area_preview,
+    QuantizeResult, auto_blur_radius, auto_feather_width, blur_materially_improves, composite_rect,
+    draw_area_preview_at, evaluate_contrast, kmeans_image_n, resolve_area_rect,
 };
 use crate::config::ResolvedAirConfig;
-use crate::core::dim::Resolution;
-use crate::core::image::{self as core_image, Mode};
+use crate::core::dim::{Rect, Resolution};
+use crate::core::image::{self as core_image, noise_in_place, scale_blur_img_rect_radius};
 use anyhow::{Context, Result, anyhow};
 use clap::Args;
-use image::ImageFormat;
+use image::{ImageFormat, RgbaImage};
 use serde_json::{Map, Value, json};
 use std::path::Path;
+use std::time::Instant;
 
 #[derive(Args, Clone, Debug)]
 pub struct AirArgs {
@@ -29,11 +31,11 @@ pub struct AirArgs {
     #[arg(long)]
     pub area: Vec<String>,
 
-    /// GLCM entropy threshold for processing an area
-    #[arg(long)]
+    /// Deprecated legacy flag; entropy gating has been replaced by contrast analysis
+    #[arg(long = "entropy-threshold", hide = true)]
     pub entropy_threshold: Option<f32>,
 
-    /// Blur radius for high-entropy areas
+    /// Manual blur radius in final output pixels (0 disables blur)
     #[arg(long)]
     pub blur_radius: Option<u32>,
 
@@ -41,7 +43,7 @@ pub struct AirArgs {
     #[arg(long)]
     pub feather_width: Option<u32>,
 
-    /// Named preset for blur, feather, and entropy tuning
+    /// Named manual override preset for blur and feather
     #[arg(long)]
     pub preset: Option<String>,
 
@@ -50,7 +52,36 @@ pub struct AirArgs {
     pub preview: bool,
 }
 
+fn apply_noise_if_configured(processed: &mut RgbaImage, resolved: &ResolvedAirConfig) {
+    if resolved.noise.intensity > 0.0 && resolved.noise.probability > 0.0 {
+        noise_in_place(
+            processed,
+            resolved.noise.intensity,
+            resolved.noise.probability,
+            Some(resolved.noise.seed),
+        );
+    }
+}
+
+fn json_rounded(value: f32, decimals: u32) -> f64 {
+    let scale = 10_f64.powi(decimals as i32);
+    ((value as f64) * scale).round() / scale
+}
+
+struct AirAreaResult {
+    name: String,
+    spec: String,
+    rect: Rect,
+    quantize: QuantizeResult,
+    blur_applied: bool,
+    effective_blur_radius: u32,
+    blur_reason: &'static str,
+    feather_width: u32,
+}
+
 pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
+    let debug = std::env::var("WALRUS_DEBUG").is_ok();
+    let total_start = Instant::now();
     let size = match &args.size {
         Some(value) => value
             .parse::<Resolution>()
@@ -67,18 +98,36 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
         args.area.clone()
     };
 
-    let source = core_image::resize_img(&args.input, size.width, size.height, Mode::Fill)
+    let resize_start = Instant::now();
+    let source = core_image::resize_img_fill_fast(&args.input, size.width, size.height)
         .with_context(|| format!("Failed to resize input image: {}", args.input))?;
+    if debug {
+        eprintln!("[air] decode+resize took {:?}", resize_start.elapsed());
+    }
     let mut wallpaper = source.clone();
+
     let explicit_preset = match args.preset.as_deref() {
         Some(name) => Some(resolved.preset_by_name(name)?),
         None => None,
     };
-    let mut area_metadata = Map::new();
-    let mut analyzed_areas = Vec::new();
+    let explicit_preset_name = explicit_preset.map(|(name, _)| name);
+    let manual_blur_radius = args
+        .blur_radius
+        .or(resolved.blur_radius)
+        .or(explicit_preset.map(|(_, preset)| preset.blur_radius));
+    let manual_feather_width = args
+        .feather_width
+        .or(resolved.feather_width)
+        .or(explicit_preset.map(|(_, preset)| preset.feather_width));
+
+    // Legacy flag remains accepted for old scripts but no longer gates pixels.
+    let _ = args.entropy_threshold;
+
+    let mut analyzed_areas: Vec<AirAreaResult> = Vec::new();
 
     for input in areas {
-        let Some(area) = analyze_area_glcm(&source, &input, 4)
+        let area_start = Instant::now();
+        let Some((area, rect)) = resolve_area_rect(&source, &input)
             .with_context(|| format!("Failed to analyze area: {}", input))?
         else {
             eprintln!(
@@ -87,109 +136,196 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
             );
             continue;
         };
-        let (preset_name, preset) = match explicit_preset {
-            Some((name, preset)) => (name, preset),
-            None => resolved.preset_for_entropy(area.analysis.entropy)?,
+
+        let x = rect.x as u32;
+        let y = rect.y as u32;
+        let section = image::imageops::crop_imm(&source, x, y, rect.width, rect.height).to_image();
+        let before_report = evaluate_contrast(&section);
+        let quantize = kmeans_image_n(&section, 4)
+            .with_context(|| format!("Analysis failed for area {}", area.name))?;
+
+        let mut processed_crop: Option<RgbaImage> = None;
+        let mut blur_applied = false;
+        let mut effective_blur_radius = 0_u32;
+        let blur_reason;
+
+        match manual_blur_radius {
+            Some(0) => {
+                blur_reason = "manual_disabled";
+            }
+            Some(radius) => {
+                if rect.width > 1 && rect.height > 1 {
+                    let blurred = scale_blur_img_rect_radius(&source, rect, radius, 1.5)?;
+                    processed_crop = Some(blurred);
+                    blur_applied = true;
+                    effective_blur_radius = radius;
+                    blur_reason = "manual";
+                } else {
+                    blur_reason = "manual_disabled";
+                }
+            }
+            None => {
+                if before_report.is_legible() {
+                    blur_reason = "already_legible";
+                } else {
+                    let radius = auto_blur_radius(rect.width, rect.height);
+                    if radius == 0 || rect.width <= 1 || rect.height <= 1 {
+                        blur_reason = "no_candidate";
+                    } else {
+                        let blurred = scale_blur_img_rect_radius(&source, rect, radius, 1.5)?;
+                        let after_report = evaluate_contrast(&blurred);
+                        if blur_materially_improves(&before_report, &after_report) {
+                            processed_crop = Some(blurred);
+                            blur_applied = true;
+                            effective_blur_radius = radius;
+                            blur_reason = "texture_improved";
+                        } else {
+                            blur_reason = "no_material_improvement";
+                        }
+                    }
+                }
+            }
+        }
+
+        let feather_width = if blur_applied {
+            let effective_feather = manual_feather_width.unwrap_or_else(|| {
+                auto_feather_width(rect.width, rect.height, effective_blur_radius)
+            });
+            let mut processed =
+                processed_crop.expect("blur_applied implies a processed crop is available");
+            apply_noise_if_configured(&mut processed, resolved);
+            composite_rect(
+                &mut wallpaper,
+                source.width(),
+                source.height(),
+                rect,
+                &processed,
+                effective_feather,
+            )?;
+            effective_feather
+        } else {
+            0
         };
-        let entropy_threshold = args
-            .entropy_threshold
-            .or(resolved.entropy_threshold)
-            .unwrap_or(preset.entropy_threshold);
-        let blur_radius = args
-            .blur_radius
-            .or(resolved.blur_radius)
-            .unwrap_or(preset.blur_radius);
-        let feather_width = args
-            .feather_width
-            .or(resolved.feather_width)
-            .unwrap_or(preset.feather_width);
-        let options = AreaOptions {
-            blur_radius,
-            noise_intensity: resolved.noise.intensity,
-            noise_probability: resolved.noise.probability,
-            noise_seed: resolved.noise.seed,
-            entropy_threshold,
+
+        analyzed_areas.push(AirAreaResult {
+            name: area.name.clone(),
+            spec: area.spec,
+            rect,
+            quantize,
+            blur_applied,
+            effective_blur_radius,
+            blur_reason,
             feather_width,
-            scrim_enabled: false,
-        };
-        // Scrim stays a metadata recommendation for air (see the GLCM
-        // design); composite_area owns the entropy gate, so low-entropy
-        // areas are preserved exactly and scrim_applied is computed, not
-        // hardcoded.
-        let scrim_applied = composite_area(&source, &mut wallpaper, &area, &options)?;
-        let analysis = &area.analysis;
+        });
+
+        if debug {
+            eprintln!(
+                "[air] area '{}' took {:?} (blur_applied={}, radius={}, reason={})",
+                area.name,
+                area_start.elapsed(),
+                blur_applied,
+                effective_blur_radius,
+                blur_reason
+            );
+        }
+    }
+
+    // Evaluate scrim recommendations from the final wallpaper pixels so feathers
+    // and overlapping areas are reflected in the metadata.
+    let mut area_metadata = Map::new();
+    for result in &analyzed_areas {
+        let x = result.rect.x as u32;
+        let y = result.rect.y as u32;
+        let final_section =
+            image::imageops::crop_imm(&wallpaper, x, y, result.rect.width, result.rect.height)
+                .to_image();
+        let final_report = evaluate_contrast(&final_section);
+
         let mut object = Map::new();
-        object.insert("spec".to_string(), Value::String(area.spec.clone()));
+        object.insert("spec".to_string(), Value::String(result.spec.clone()));
         object.insert(
             "rect".to_string(),
             json!({
-                "x": area.rect.x,
-                "y": area.rect.y,
-                "width": area.rect.width,
-                "height": area.rect.height,
+                "x": result.rect.x,
+                "y": result.rect.y,
+                "width": result.rect.width,
+                "height": result.rect.height,
             }),
         );
         object.insert(
             "base".to_string(),
-            Value::String(analysis.quantize.base.clone()),
+            Value::String(result.quantize.base.clone()),
         );
         object.insert(
             "primary".to_string(),
-            Value::String(analysis.quantize.primary.clone()),
+            Value::String(result.quantize.primary.clone()),
         );
         object.insert(
             "secondary".to_string(),
-            Value::String(analysis.quantize.secondary.clone()),
+            Value::String(result.quantize.secondary.clone()),
         );
         object.insert(
             "tertiary".to_string(),
-            Value::String(analysis.quantize.tertiary.clone()),
+            Value::String(result.quantize.tertiary.clone()),
         );
-        object.insert("preset".to_string(), Value::String(preset_name.to_string()));
-        object.insert("entropy".to_string(), json!(analysis.entropy));
         object.insert(
-            "entropy_threshold".to_string(),
-            json!(options.entropy_threshold),
+            "preset".to_string(),
+            Value::String(explicit_preset_name.unwrap_or("auto").to_string()),
         );
-        object.insert("blur_radius".to_string(), json!(options.blur_radius));
+        object.insert("blur_applied".to_string(), Value::Bool(result.blur_applied));
+        object.insert("processed".to_string(), Value::Bool(result.blur_applied));
+        object.insert(
+            "blur_radius".to_string(),
+            json!(result.effective_blur_radius),
+        );
+        object.insert(
+            "blur_reason".to_string(),
+            Value::String(result.blur_reason.to_string()),
+        );
+        object.insert("feather_width".to_string(), json!(result.feather_width));
         object.insert(
             "scrim".to_string(),
             json!({
-                "polarity": match analysis.scrim.polarity {
-                    ScrimPolarity::Black => "#000000",
-                    ScrimPolarity::White => "#ffffff",
+                "light_text": {
+                    "color": "#000000",
+                    "alpha": json_rounded(final_report.light_text.scrim_alpha, 2),
                 },
-                "alpha": analysis.scrim.alpha,
+                "dark_text": {
+                    "color": "#ffffff",
+                    "alpha": json_rounded(final_report.dark_text.scrim_alpha, 2),
+                },
             }),
         );
-        object.insert("scrim_applied".to_string(), Value::Bool(scrim_applied));
-        object.insert("feather_width".to_string(), json!(options.feather_width));
-        if let Some(glcm) = &area.glcm {
-            object.insert(
-                "glcm".to_string(),
-                json!({
-                    "entropy": glcm.entropy,
-                    "contrast": glcm.contrast,
-                    "homogeneity": glcm.homogeneity,
-                    "dissimilarity": glcm.dissimilarity,
-                    "correlation": glcm.correlation,
-                }),
-            );
-        }
+        object.insert("scrim_applied".to_string(), Value::Bool(false));
+        object.insert(
+            "contrast".to_string(),
+            json!({
+                "target": json_rounded(final_report.target_contrast, 2),
+                "required_pass_rate": json_rounded(final_report.required_pass_rate, 2),
+                "glyph_scale": final_report.glyph_scale,
+                "light_text": {
+                    "pass_rate": json_rounded(final_report.light_text.pass_rate, 4),
+                    "scrim_alpha": json_rounded(final_report.light_text.scrim_alpha, 2),
+                },
+                "dark_text": {
+                    "pass_rate": json_rounded(final_report.dark_text.pass_rate, 4),
+                    "scrim_alpha": json_rounded(final_report.dark_text.scrim_alpha, 2),
+                },
+            }),
+        );
         object.insert(
             "quantize".to_string(),
             json!({
-                "palette": analysis.quantize.quantize_hex.clone(),
-                "counts": analysis.quantize.quantize_counts.clone(),
+                "palette": result.quantize.quantize_hex.clone(),
+                "counts": result.quantize.quantize_counts.clone(),
             }),
         );
-        area_metadata.insert(area.name.clone(), Value::Object(object));
-        analyzed_areas.push(area);
+        area_metadata.insert(result.name.clone(), Value::Object(object));
     }
 
     if args.preview {
-        for area in &analyzed_areas {
-            draw_area_preview(&mut wallpaper, area);
+        for result in &analyzed_areas {
+            draw_area_preview_at(&mut wallpaper, &result.name, result.rect);
         }
     }
 
@@ -199,18 +335,21 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
 
     let output_path = Path::new(&output);
     if let Some(parent) = output_path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        std::fs::create_dir_all(parent).with_context(|| {
-            format!("Failed to create output directory: {}", parent.display())
-        })?;
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("Failed to create output directory: {}", parent.display()))?;
     }
     let format = output_path
         .extension()
         .and_then(|extension| extension.to_str())
         .and_then(ImageFormat::from_extension)
         .unwrap_or(ImageFormat::Png);
+    let save_start = Instant::now();
     wallpaper
         .save_with_format(output_path, format)
         .with_context(|| format!("Failed to save wallpaper: {}", output))?;
+    if debug {
+        eprintln!("[air] save took {:?}", save_start.elapsed());
+    }
 
     let metadata = json!({
         "input": args.input,
@@ -223,6 +362,9 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
         serde_json::to_string_pretty(&metadata).context("Failed to serialize air metadata")?;
     std::fs::write(&metadata_path, metadata_string)
         .with_context(|| format!("Failed to write metadata: {}", metadata_path.display()))?;
+    if debug {
+        eprintln!("[air] total took {:?}", total_start.elapsed());
+    }
     eprintln!("Wrote {} and {}", output, metadata_path.display());
     Ok(())
 }

@@ -1,4 +1,4 @@
-use super::AreaAnalysis;
+use crate::core::dim::Rect;
 use image::{GenericImageView, Rgba, RgbaImage};
 
 const GLYPH_SIZE: i64 = 7;
@@ -59,14 +59,44 @@ fn linear_channel(value: u8) -> f32 {
     }
 }
 
-fn mean_relative_luminance(img: &RgbaImage, area: &AreaAnalysis) -> Option<f32> {
-    let x = area.rect.x.max(0) as u32;
-    let y = area.rect.y.max(0) as u32;
-    if x >= img.width() || y >= img.height() || area.rect.width == 0 || area.rect.height == 0 {
+pub fn draw_area_preview_at(img: &mut RgbaImage, name: &str, rect: Rect) {
+    let Some(mean_luminance) = mean_rect_relative_luminance(img, rect) else {
+        return;
+    };
+    let white_contrast = 1.05 / (mean_luminance + 0.05);
+    let black_contrast = (mean_luminance + 0.05) / 0.05;
+    let color = if white_contrast >= black_contrast {
+        Rgba([255, 255, 255, 255])
+    } else {
+        Rgba([0, 0, 0, 255])
+    };
+
+    let character_count = name.chars().count() as i64;
+    if character_count == 0 {
+        return;
+    }
+    let total_width = character_count * GLYPH_SIZE + (character_count - 1) * GLYPH_SPACING;
+    let start_x = rect.x as i64 + (rect.width as i64 - total_width) / 2;
+    let start_y = rect.y as i64 + (rect.height as i64 - GLYPH_SIZE) / 2;
+
+    for (index, _) in name.chars().enumerate() {
+        let left = start_x + index as i64 * (GLYPH_SIZE + GLYPH_SPACING);
+        if index % 2 == 0 {
+            draw_x(img, left, start_y, color);
+        } else {
+            draw_circle(img, left, start_y, color);
+        }
+    }
+}
+
+fn mean_rect_relative_luminance(img: &RgbaImage, rect: Rect) -> Option<f32> {
+    let x = rect.x.max(0) as u32;
+    let y = rect.y.max(0) as u32;
+    if x >= img.width() || y >= img.height() || rect.width == 0 || rect.height == 0 {
         return None;
     }
-    let width = area.rect.width.min(img.width() - x);
-    let height = area.rect.height.min(img.height() - y);
+    let width = rect.width.min(img.width() - x);
+    let height = rect.height.min(img.height() - y);
     if width == 0 || height == 0 {
         return None;
     }
@@ -83,35 +113,5 @@ fn mean_relative_luminance(img: &RgbaImage, area: &AreaAnalysis) -> Option<f32> 
         None
     } else {
         Some(sum / count as f32)
-    }
-}
-
-pub fn draw_area_preview(img: &mut RgbaImage, area: &AreaAnalysis) {
-    let Some(mean_luminance) = mean_relative_luminance(img, area) else {
-        return;
-    };
-    let white_contrast = 1.05 / (mean_luminance + 0.05);
-    let black_contrast = (mean_luminance + 0.05) / 0.05;
-    let color = if white_contrast >= black_contrast {
-        Rgba([255, 255, 255, 255])
-    } else {
-        Rgba([0, 0, 0, 255])
-    };
-
-    let character_count = area.name.chars().count() as i64;
-    if character_count == 0 {
-        return;
-    }
-    let total_width = character_count * GLYPH_SIZE + (character_count - 1) * GLYPH_SPACING;
-    let start_x = area.rect.x as i64 + (area.rect.width as i64 - total_width) / 2;
-    let start_y = area.rect.y as i64 + (area.rect.height as i64 - GLYPH_SIZE) / 2;
-
-    for (index, _) in area.name.chars().enumerate() {
-        let left = start_x + index as i64 * (GLYPH_SIZE + GLYPH_SPACING);
-        if index % 2 == 0 {
-            draw_x(img, left, start_y, color);
-        } else {
-            draw_circle(img, left, start_y, color);
-        }
     }
 }

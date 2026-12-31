@@ -43,8 +43,8 @@ mod tests {
         assert_eq!(config.air.output, "wallpaper.png");
         assert_eq!(config.air.default_preset, "low");
         assert_eq!(config.air.presets["low"].blur_radius, 0);
-        assert_eq!(config.air.presets["medium"].entropy_threshold, 40.0);
-        assert_eq!(config.air.presets["high"].feather_width, 24);
+        assert_eq!(config.air.presets["medium"].blur_radius, 8);
+        assert_eq!(config.air.presets["high"].feather_width, 16);
         assert!(config.air.blur_radius.is_none());
         assert!(config.air.entropy_threshold.is_none());
         assert!(config.air.feather_width.is_none());

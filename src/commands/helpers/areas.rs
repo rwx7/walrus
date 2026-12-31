@@ -1,7 +1,4 @@
-use super::{
-    GlcmStats, RegionAnalysis, ScrimPolarity, analyze_region, analyze_region_with_entropy,
-    calculate_glcm,
-};
+use super::{RegionAnalysis, ScrimPolarity, analyze_region};
 use crate::core::dim::Rect;
 use crate::core::image::{noise_in_place, scale_blur_img_rect, tint_in_place};
 use anyhow::{Context, Result, anyhow};
@@ -19,7 +16,6 @@ pub struct AreaAnalysis {
     pub spec: String,
     pub rect: Rect,
     pub analysis: RegionAnalysis,
-    pub glcm: Option<GlcmStats>,
 }
 
 #[derive(Debug, Clone)]
@@ -79,38 +75,14 @@ fn clamped_rect(rect: Rect, image_width: u32, image_height: u32) -> Option<Rect>
     })
 }
 
-fn analyze_area_impl(
-    img: &RgbaImage,
-    input: &str,
-    num_colors: usize,
-    use_glcm: bool,
-) -> Result<Option<AreaAnalysis>> {
+pub fn resolve_area_rect(img: &RgbaImage, input: &str) -> Result<Option<(AreaSpec, Rect)>> {
     let area = parse_area_spec(input)?;
     let rect = Rect::from_percentage_str(&area.spec, img.width(), img.height())
         .ok_or_else(|| anyhow!("Invalid area spec: {}", area.spec))?;
     let Some(rect) = clamped_rect(rect, img.width(), img.height()) else {
         return Ok(None);
     };
-    let section =
-        image::imageops::crop_imm(img, rect.x as u32, rect.y as u32, rect.width, rect.height)
-            .to_image();
-    let glcm = if use_glcm {
-        Some(calculate_glcm(&section))
-    } else {
-        None
-    };
-    let analysis = match &glcm {
-        Some(stats) => analyze_region_with_entropy(&section, num_colors, stats.entropy),
-        None => analyze_region(&section, num_colors),
-    }
-    .with_context(|| format!("Analysis failed for area {}", area.name))?;
-    Ok(Some(AreaAnalysis {
-        name: area.name,
-        spec: area.spec,
-        rect,
-        analysis,
-        glcm,
-    }))
+    Ok(Some((area, rect)))
 }
 
 pub fn analyze_area(
@@ -118,15 +90,20 @@ pub fn analyze_area(
     input: &str,
     num_colors: usize,
 ) -> Result<Option<AreaAnalysis>> {
-    analyze_area_impl(img, input, num_colors, false)
-}
-
-pub fn analyze_area_glcm(
-    img: &RgbaImage,
-    input: &str,
-    num_colors: usize,
-) -> Result<Option<AreaAnalysis>> {
-    analyze_area_impl(img, input, num_colors, true)
+    let Some((area, rect)) = resolve_area_rect(img, input)? else {
+        return Ok(None);
+    };
+    let section =
+        image::imageops::crop_imm(img, rect.x as u32, rect.y as u32, rect.width, rect.height)
+            .to_image();
+    let analysis = analyze_region(&section, num_colors)
+        .with_context(|| format!("Analysis failed for area {}", area.name))?;
+    Ok(Some(AreaAnalysis {
+        name: area.name,
+        spec: area.spec,
+        rect,
+        analysis,
+    }))
 }
 
 pub fn scrim_needed(entropy: f32, scrim_alpha: f32, threshold: f32) -> bool {
@@ -197,12 +174,48 @@ pub fn composite_area(
         }
     }
 
-    let feather = options.feather_width.min(rect.width).min(rect.height);
+    let any_visible = composite_rect(
+        output,
+        source.width(),
+        source.height(),
+        rect,
+        &processed,
+        options.feather_width,
+    )?;
+    Ok(scrim_applied && any_visible)
+}
+
+/// Blend an already-processed crop into `output` with the existing feathered
+/// boundary behavior. `processed` only needs to cover the intersection of
+/// `rect` with `output`.
+pub fn composite_rect(
+    output: &mut RgbaImage,
+    source_width: u32,
+    source_height: u32,
+    rect: Rect,
+    processed: &RgbaImage,
+    feather_width: u32,
+) -> Result<bool> {
+    let x = rect.x.max(0) as u32;
+    let y = rect.y.max(0) as u32;
+    if x >= output.width() || y >= output.height() {
+        return Ok(false);
+    }
+    let output_width = rect.width.min(output.width() - x);
+    let output_height = rect.height.min(output.height() - y);
+    if output_width == 0 || output_height == 0 {
+        return Ok(false);
+    }
+    if processed.width() < output_width || processed.height() < output_height {
+        return Err(anyhow!("Processed area is smaller than requested"));
+    }
+
+    let feather = feather_width.min(rect.width).min(rect.height);
     let left_screen = rect.x == 0;
     let top_screen = rect.y == 0;
-    let right_screen = x + rect.width == source.width();
-    let bottom_screen = y + rect.height == source.height();
-    let mut visible_scrim = false;
+    let right_screen = x + rect.width == source_width;
+    let bottom_screen = y + rect.height == source_height;
+    let mut any_visible = false;
 
     for local_y in 0..output_height {
         for local_x in 0..output_width {
@@ -223,8 +236,8 @@ pub fn composite_area(
                     mask = mask.min((distance as f32 / feather as f32).min(1.0));
                 }
             }
-            if scrim_applied && mask > 0.0 {
-                visible_scrim = true;
+            if mask > 0.0 {
+                any_visible = true;
             }
             let processed_pixel = processed.get_pixel(local_x, local_y);
             let output_pixel = output.get_pixel_mut(x + local_x, y + local_y);
@@ -236,7 +249,7 @@ pub fn composite_area(
         }
     }
 
-    Ok(visible_scrim)
+    Ok(any_visible)
 }
 
 #[cfg(test)]

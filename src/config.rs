@@ -739,23 +739,20 @@ fn default_air_presets() -> BTreeMap<String, AirPreset> {
             AirPreset {
                 blur_radius: 0,
                 feather_width: 0,
-                entropy_threshold: 0.0,
             },
         ),
         (
             "medium".to_string(),
             AirPreset {
-                blur_radius: 12,
-                feather_width: 12,
-                entropy_threshold: 40.0,
+                blur_radius: 8,
+                feather_width: 8,
             },
         ),
         (
             "high".to_string(),
             AirPreset {
-                blur_radius: 24,
-                feather_width: 24,
-                entropy_threshold: 80.0,
+                blur_radius: 16,
+                feather_width: 16,
             },
         ),
     ])
@@ -765,7 +762,6 @@ fn default_air_presets() -> BTreeMap<String, AirPreset> {
 pub struct AirPreset {
     pub blur_radius: u32,
     pub feather_width: u32,
-    pub entropy_threshold: f32,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -813,9 +809,7 @@ pub struct ResolvedAirConfig {
     pub areas: Vec<String>,
     pub blur_radius: Option<u32>,
     pub noise: Noise,
-    pub entropy_threshold: Option<f32>,
     pub feather_width: Option<u32>,
-    pub default_preset: String,
     pub presets: BTreeMap<String, AirPreset>,
 }
 
@@ -825,20 +819,6 @@ impl ResolvedAirConfig {
             .get_key_value(name)
             .map(|(name, preset)| (name.as_str(), preset))
             .ok_or_else(|| anyhow!("Unknown air preset '{}'", name))
-    }
-
-    pub fn preset_for_entropy(&self, entropy: f32) -> Result<(&str, &AirPreset)> {
-        let selected = self
-            .presets
-            .iter()
-            .filter(|(_, preset)| preset.entropy_threshold <= entropy)
-            .max_by(|(_, left), (_, right)| {
-                left.entropy_threshold.total_cmp(&right.entropy_threshold)
-            });
-        match selected {
-            Some((name, preset)) => Ok((name.as_str(), preset)),
-            None => self.preset_by_name(&self.default_preset),
-        }
     }
 }
 
@@ -857,33 +837,13 @@ impl UserAirConfig {
                 self.default_preset
             ));
         }
-        for (name, preset) in &self.presets {
-            if !preset.entropy_threshold.is_finite() {
-                return Err(anyhow!(
-                    "Air preset '{}' has a non-finite entropy threshold",
-                    name
-                ));
-            }
-            for (other_name, other) in &self.presets {
-                if name < other_name && preset.entropy_threshold == other.entropy_threshold {
-                    return Err(anyhow!(
-                        "Air presets '{}' and '{}' have duplicate entropy threshold {}",
-                        name,
-                        other_name,
-                        preset.entropy_threshold
-                    ));
-                }
-            }
-        }
         Ok(ResolvedAirConfig {
             size,
             output: self.output.clone(),
             areas: self.areas.clone(),
             blur_radius: self.blur_radius,
             noise: self.noise.clone(),
-            entropy_threshold: self.entropy_threshold,
             feather_width: self.feather_width,
-            default_preset: self.default_preset.clone(),
             presets: self.presets.clone(),
         })
     }
@@ -926,13 +886,14 @@ mod air_tests {
         assert_eq!(resolved.areas, vec!["left=0,0,38%,100%"]);
         assert_eq!(resolved.blur_radius, Some(12));
         assert_eq!(resolved.noise.intensity, 0.0);
-        assert_eq!(resolved.entropy_threshold, Some(40.0));
+        // Legacy field is retained on UserAirConfig for metasize compatibility.
+        assert_eq!(cfg.air.entropy_threshold, Some(40.0));
         assert_eq!(resolved.feather_width, Some(12));
         assert_eq!(resolved.size.width, 1920);
     }
 
     #[test]
-    fn air_preset_defaults_and_selection() {
+    fn air_preset_defaults_are_manual_overrides() {
         let mut value = crate::assets::walrus_config::walrus_config().clone();
         value["air"]["size"] = serde_json::json!("8x8");
         let cfg: crate::config::WalrusConfig = serde_json::from_value(value).unwrap();
@@ -940,28 +901,25 @@ mod air_tests {
 
         assert_eq!(resolved.presets["low"].blur_radius, 0);
         assert_eq!(resolved.presets["low"].feather_width, 0);
-        assert_eq!(resolved.presets["low"].entropy_threshold, 0.0);
-        assert_eq!(resolved.presets["medium"].blur_radius, 12);
-        assert_eq!(resolved.presets["high"].feather_width, 24);
-        assert_eq!(resolved.preset_for_entropy(39.0).unwrap().0, "low");
-        assert_eq!(resolved.preset_for_entropy(40.0).unwrap().0, "medium");
-        assert_eq!(resolved.preset_for_entropy(79.0).unwrap().0, "medium");
-        assert_eq!(resolved.preset_for_entropy(80.0).unwrap().0, "high");
-        assert_eq!(resolved.preset_for_entropy(-1.0).unwrap().0, "low");
+        assert_eq!(resolved.presets["medium"].blur_radius, 8);
+        assert_eq!(resolved.presets["high"].feather_width, 16);
+        assert_eq!(resolved.preset_by_name("high").unwrap().0, "high");
+        assert!(resolved.preset_by_name("missing").is_err());
     }
 
     #[test]
-    fn air_preset_rejects_duplicate_thresholds() {
+    fn air_legacy_preset_entropy_threshold_is_ignored() {
         let mut value = crate::assets::walrus_config::walrus_config().clone();
         value["air"]["size"] = serde_json::json!("8x8");
-        value["air"]["presets"]["duplicate"] = serde_json::json!({
-            "blur_radius": 1,
-            "feather_width": 1,
+        value["air"]["presets"]["legacy"] = serde_json::json!({
+            "blur_radius": 4,
+            "feather_width": 4,
             "entropy_threshold": 40.0
         });
         let cfg: crate::config::WalrusConfig = serde_json::from_value(value).unwrap();
 
-        assert!(cfg.air.resolve().is_err());
+        let resolved = cfg.air.resolve().unwrap();
+        assert_eq!(resolved.presets["legacy"].blur_radius, 4);
     }
 
     #[test]
@@ -989,6 +947,6 @@ mod air_tests {
         let resolved = config.air.resolve().unwrap();
 
         assert_eq!(resolved.presets["medium"].blur_radius, 7);
-        assert_eq!(resolved.preset_for_entropy(60.0).unwrap().0, "custom");
+        assert_eq!(resolved.presets["custom"].feather_width, 4);
     }
 }

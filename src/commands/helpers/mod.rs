@@ -22,8 +22,11 @@ pub use areas::*;
 
 #[cfg(feature = "wallpaper")]
 mod glcm;
+
 #[cfg(feature = "wallpaper")]
-pub use glcm::*;
+mod contrast;
+#[cfg(feature = "wallpaper")]
+pub use contrast::*;
 
 #[cfg(feature = "wallpaper")]
 mod preview;

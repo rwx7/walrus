@@ -160,6 +160,40 @@ pub fn resize_img(input_file: &str, width: u32, height: u32, mode: Mode) -> Resu
     Ok(out)
 }
 
+/// Decode and resize an image directly to the target resolution with fast_image_resize.
+/// Currently optimized for `Mode::Fill`, which is what `air` uses.
+pub fn resize_img_fill_fast(input_file: &str, width: u32, height: u32) -> Result<RgbaImage> {
+    let t = std::time::Instant::now();
+    let reader = image::ImageReader::open(input_file)?.with_guessed_format()?;
+    let img = reader.decode()?;
+    let rgba = img.into_rgba8();
+    if std::env::var("WALRUS_DEBUG").is_ok() {
+        eprintln!("[img] decode+to_rgba8 took {:?}", t.elapsed());
+    }
+    let t = std::time::Instant::now();
+    let (src_w, src_h) = (rgba.width(), rgba.height());
+    let out = if src_w == width && src_h == height {
+        rgba
+    } else {
+        let src_image =
+            fr::images::Image::from_vec_u8(src_w, src_h, rgba.into_raw(), fr::PixelType::U8x4)
+                .context("Failed to create source image for resize")?;
+        let mut dst_image = fr::images::Image::new(width, height, fr::PixelType::U8x4);
+        let mut resizer = fr::Resizer::new();
+        let options = fr::ResizeOptions::new()
+            .resize_alg(fr::ResizeAlg::Convolution(fr::FilterType::Lanczos3))
+            .fit_into_destination(None)
+            .use_alpha(false);
+        resizer.resize(&src_image, &mut dst_image, &options)?;
+        ImageBuffer::<Rgba<u8>, _>::from_raw(width, height, dst_image.into_vec())
+            .ok_or_else(|| anyhow::anyhow!("Failed to create resized image buffer"))?
+    };
+    if std::env::var("WALRUS_DEBUG").is_ok() {
+        eprintln!("[img] fast resize took {:?}", t.elapsed());
+    }
+    Ok(out)
+}
+
 /// Resizes an in-memory RgbaImage buffer according to `mode` while maintaining aspect rules.
 pub fn resize_img_buffer(
     input: &RgbaImage,
@@ -233,11 +267,6 @@ pub fn extend_mirror_img(img: &RgbaImage, pad_x: u32, pad_y: u32) -> Result<Rgba
 /// # Returns
 /// Blurred image as `RgbaImage`
 pub fn scale_blur(input: RgbaImage, radius: u32, shrink_factor: u32) -> Result<RgbaImage> {
-    println!(
-        "Scale blur with radius: {}, shrink_factor: {}",
-        radius, shrink_factor
-    );
-
     let original_width = input.width();
     let original_height = input.height();
 
@@ -343,7 +372,46 @@ pub fn scale_blur_img_rect(
     bleed_multiplier: f32,
 ) -> Result<RgbaImage> {
     let bleed = (bleed_multiplier * radius as f32) as u32;
+    scale_blur_img_rect_inner(img, rect, bleed, radius, shrink_factor)
+}
 
+/// Like `scale_blur_img_rect`, but `radius` is the desired blur radius in final
+/// output pixels rather than in the downscaled blur domain.
+pub fn scale_blur_img_rect_radius(
+    img: &RgbaImage,
+    rect: crate::core::dim::Rect,
+    radius: u32,
+    bleed_multiplier: f32,
+) -> Result<RgbaImage> {
+    if radius == 0 {
+        return Ok(image::imageops::crop_imm(
+            img,
+            rect.x.max(0) as u32,
+            rect.y.max(0) as u32,
+            rect.width,
+            rect.height,
+        )
+        .to_image());
+    }
+    let shrink_factor = if radius >= 8 {
+        4
+    } else if radius >= 4 {
+        2
+    } else {
+        1
+    };
+    let blur_radius = radius.div_ceil(shrink_factor).max(1);
+    let bleed = (bleed_multiplier * radius as f32).ceil() as u32;
+    scale_blur_img_rect_inner(img, rect, bleed, blur_radius, shrink_factor)
+}
+
+fn scale_blur_img_rect_inner(
+    img: &RgbaImage,
+    rect: crate::core::dim::Rect,
+    bleed: u32,
+    radius: u32,
+    shrink_factor: u32,
+) -> Result<RgbaImage> {
     let desired_w = rect.width.saturating_add(2 * bleed);
     let desired_h = rect.height.saturating_add(2 * bleed);
 
