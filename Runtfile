@@ -27,7 +27,7 @@ sync-filters-doc() {
 # Local binary install
 binstall() {
 	cargo build --release --target x86_64-unknown-linux-musl --features walrus-full
-	cp target/x86_64-unknown-linux-musl/release/walrus $DOTFILES/scripts/bin/.
+	cp target/x86_64-unknown-linux-musl/release/walrus ~/.cargo/bin
 	sync-filters-doc
 }
 
@@ -82,5 +82,6 @@ air-wallpaper() {
 		--area top_center=30%,0,40%,32 \
 		--area top_right=80%,0,20%,32 \
 		--area left=0,30%,32,40% \
+		--gen-theme center=10%,10%,80%,80% \
 		--preview
 }
