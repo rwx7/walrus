@@ -1,5 +1,12 @@
 # Design: contrast-driven `air` treatment
 
+> **Extended:** Contrast target defaults and hue-aware text recommendations are
+> now specified in [`2027-01-01-air-hue-text-design.md`](2027-01-01-air-hue-text-design.md).
+> The default target is 7:1 rather than 4.5:1, `air` emits a per-area `text`
+> recommendation, and blur decisions use that recommendation. The wallpaper
+> treatment, no-baked-scrim rule, legacy compatibility, and shared `metasize`
+> behavior described below remain in effect.
+
 ## Intent
 
 Make `air` keep wallpapers untouched unless glyph-scale texture actually harms
@@ -14,8 +21,9 @@ needs help.
 2. Split each area into glyph-scale cells sized from the area's thinner
    dimension (`thickness / 2`, clamped 1–32 px). For a 32 px bar this is 16 px.
 3. For each cell, average sRGB and evaluate WCAG contrast against both white
-   text and black text. An area is comfortably legible for a polarity when at
-   least 90% of cells meet 4.5:1.
+   text and black text, plus the hue-preserving text recommendation. An area is
+   comfortably legible when at least 90% of cells meet the configured contrast
+   target (default 7:1; this spec originally used 4.5:1).
 4. If either polarity is already comfortably legible, leave the area pixels
    untouched. Uniform and smooth midtone/sky areas therefore need no blur;
    scrim metadata handles the failing polarity.
@@ -46,8 +54,17 @@ Per area:
     "light_text": { "color": "#000000", "alpha": 0.0 },
     "dark_text": { "color": "#ffffff", "alpha": 0.0 }
   },
+  "text": {
+    "color": "#B8D4F0",
+    "mode": "same_hue",
+    "hue_source": "base",
+    "pass_rate": 1.0,
+    "min_contrast": 7.0,
+    "fallback_reason": null,
+    "scrim": { "color": "#000000", "alpha": 0.0 }
+  },
   "contrast": {
-    "target": 4.5,
+    "target": 7.0,
     "required_pass_rate": 0.9,
     "glyph_scale": 16,
     "light_text": { "pass_rate": 1.0, "scrim_alpha": 0.0 },
@@ -65,6 +82,9 @@ Per area:
 ## Configuration and CLI
 
 - Automatic mode is the default and ignores the legacy entropy threshold.
+- `air.text_contrast` selects the WCAG target (default `7.0`).
+- `air.text_hue_source` selects the palette role used to seed hue-preserving
+  text (`base` by default, or `primary`, `secondary`, `tertiary`).
 - `--preset` is an optional manual override. Presets only define
   `blur_radius` and `feather_width`; old preset `entropy_threshold` fields are
   ignored for compatibility.

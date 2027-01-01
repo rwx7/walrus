@@ -48,5 +48,10 @@ mod tests {
         assert!(config.air.blur_radius.is_none());
         assert!(config.air.entropy_threshold.is_none());
         assert!(config.air.feather_width.is_none());
+        assert_eq!(config.air.text_contrast, 7.0);
+        assert_eq!(
+            config.air.text_hue_source,
+            crate::config::TextHueSource::Base
+        );
     }
 }

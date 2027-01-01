@@ -728,6 +728,31 @@ fn default_air_noise() -> Noise {
     }
 }
 
+fn default_air_text_contrast() -> f32 {
+    7.0
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum TextHueSource {
+    #[default]
+    Base,
+    Primary,
+    Secondary,
+    Tertiary,
+}
+
+impl TextHueSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Base => "base",
+            Self::Primary => "primary",
+            Self::Secondary => "secondary",
+            Self::Tertiary => "tertiary",
+        }
+    }
+}
+
 fn default_air_default_preset() -> String {
     "low".to_string()
 }
@@ -780,6 +805,10 @@ pub struct UserAirConfig {
     pub entropy_threshold: Option<f32>,
     #[serde(default)]
     pub feather_width: Option<u32>,
+    #[serde(default = "default_air_text_contrast")]
+    pub text_contrast: f32,
+    #[serde(default)]
+    pub text_hue_source: TextHueSource,
     #[serde(default = "default_air_default_preset")]
     pub default_preset: String,
     #[serde(default = "default_air_presets")]
@@ -796,6 +825,8 @@ impl Default for UserAirConfig {
             noise: default_air_noise(),
             entropy_threshold: None,
             feather_width: None,
+            text_contrast: default_air_text_contrast(),
+            text_hue_source: TextHueSource::default(),
             default_preset: default_air_default_preset(),
             presets: default_air_presets(),
         }
@@ -810,6 +841,8 @@ pub struct ResolvedAirConfig {
     pub blur_radius: Option<u32>,
     pub noise: Noise,
     pub feather_width: Option<u32>,
+    pub text_contrast: f32,
+    pub text_hue_source: TextHueSource,
     pub presets: BTreeMap<String, AirPreset>,
 }
 
@@ -837,6 +870,12 @@ impl UserAirConfig {
                 self.default_preset
             ));
         }
+        if !(1.0..=21.0).contains(&self.text_contrast) {
+            return Err(anyhow!(
+                "Air text_contrast must be between 1.0 and 21.0 (got {})",
+                self.text_contrast
+            ));
+        }
         Ok(ResolvedAirConfig {
             size,
             output: self.output.clone(),
@@ -844,6 +883,8 @@ impl UserAirConfig {
             blur_radius: self.blur_radius,
             noise: self.noise.clone(),
             feather_width: self.feather_width,
+            text_contrast: self.text_contrast,
+            text_hue_source: self.text_hue_source,
             presets: self.presets.clone(),
         })
     }
@@ -890,6 +931,39 @@ mod air_tests {
         assert_eq!(cfg.air.entropy_threshold, Some(40.0));
         assert_eq!(resolved.feather_width, Some(12));
         assert_eq!(resolved.size.width, 1920);
+        assert_eq!(resolved.text_contrast, 7.0);
+        assert_eq!(resolved.text_hue_source, crate::config::TextHueSource::Base);
+    }
+
+    #[test]
+    fn air_text_config_overrides_and_validates() {
+        let user: crate::config::UserAirConfig = serde_json::from_value(serde_json::json!({
+            "size": "8x8",
+            "text_contrast": 4.5,
+            "text_hue_source": "primary"
+        }))
+        .unwrap();
+        let resolved = user.resolve().unwrap();
+        assert_eq!(resolved.text_contrast, 4.5);
+        assert_eq!(
+            resolved.text_hue_source,
+            crate::config::TextHueSource::Primary
+        );
+
+        let mut too_low = user.clone();
+        too_low.text_contrast = 0.5;
+        assert!(too_low.resolve().is_err());
+        let mut too_high = user;
+        too_high.text_contrast = 22.0;
+        assert!(too_high.resolve().is_err());
+
+        assert!(
+            serde_json::from_value::<crate::config::UserAirConfig>(serde_json::json!({
+                "size": "8x8",
+                "text_hue_source": "accent"
+            }))
+            .is_err()
+        );
     }
 
     #[test]

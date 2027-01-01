@@ -640,17 +640,27 @@ time!("Applying my effect...", {
 the source, treats named areas, writes the composited full-size wallpaper, and
 writes a sidecar `.json` with per-area metadata.
 
-- Automatic mode evaluates glyph-scale contrast per area. Already-legible areas
-  keep their pixels untouched.
-- Blur is applied only when a bar-scaled candidate materially improves local
-  legibility pass rate or required scrim alpha. Radius is in final output pixels.
-- Scrims are never baked into the wallpaper. Metadata includes both polarities:
-  `scrim.light_text` (dark scrim) and `scrim.dark_text` (light scrim), with CSS-ready
-  alpha values rounded up to two decimals.
+- Automatic mode evaluates glyph-scale contrast per area at a configurable
+  target (`air.text_contrast`, default `7.0` for small Waybar text). Areas whose
+  recommended text is already legible keep their pixels untouched.
+- Each area gets a `text` recommendation. `air.text_hue_source` (`base` by
+  default, or `primary`/`secondary`/`tertiary`) selects the palette role whose
+  hue is preserved while tone is solved to meet the target. If no same-hue
+  color reaches the required 90% pass rate, `text.mode` becomes `fallback_bw`
+  with `#000000`/`#FFFFFF` and a `fallback_reason`.
+- Blur is applied only when a bar-scaled candidate materially improves the
+  recommended text's pass rate or required scrim alpha. Radius is in final
+  output pixels.
+- Scrims are never baked into the wallpaper (`scrim_applied: false`).
+  `text.scrim` is solved for the recommended text color. Metadata also retains
+  both fixed polarities: `scrim.light_text` (dark scrim) and `scrim.dark_text`
+  (light scrim). Alpha values are CSS-ready and rounded up to two decimals.
 - `--preset` selects an optional manual blur/feather override; `--blur-radius` and
   `--feather-width` override individual values. The legacy `--entropy-threshold`
   flag is accepted as a deprecated no-op.
 
-See `docs/superpowers/specs/2027-01-01-air-contrast-design.md` for the algorithm
-and metadata schema. Shared area analysis and scrim compositing remain in
+See `docs/superpowers/specs/2027-01-01-air-hue-text-design.md` for the
+hue-preserving text algorithm and metadata schema, and
+`docs/superpowers/specs/2027-01-01-air-contrast-design.md` for the underlying
+contrast-driven treatment. Shared area analysis and scrim compositing remain in
 `src/commands/helpers/areas.rs` for `metasize`.

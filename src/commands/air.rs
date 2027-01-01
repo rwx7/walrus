@@ -1,10 +1,11 @@
 //! `air` command: composite named areas into one wallpaper and write metadata.
 
 use crate::commands::helpers::{
-    QuantizeResult, auto_blur_radius, auto_feather_width, blur_materially_improves, composite_rect,
-    draw_area_preview_at, evaluate_contrast, kmeans_image_n, resolve_area_rect,
+    ContrastOptions, QuantizeResult, TextHue, auto_blur_radius, auto_feather_width,
+    blur_materially_improves, composite_rect, draw_area_preview_at, evaluate_contrast_with_options,
+    kmeans_image_n, resolve_area_rect,
 };
-use crate::config::ResolvedAirConfig;
+use crate::config::{ResolvedAirConfig, TextHueSource};
 use crate::core::dim::{Rect, Resolution};
 use crate::core::image::{self as core_image, noise_in_place, scale_blur_img_rect_radius};
 use anyhow::{Context, Result, anyhow};
@@ -68,6 +69,19 @@ fn json_rounded(value: f32, decimals: u32) -> f64 {
     ((value as f64) * scale).round() / scale
 }
 
+fn color_hex([r, g, b]: [u8; 3]) -> String {
+    format!("#{r:02X}{g:02X}{b:02X}")
+}
+
+fn seed_hex_for_source(quantize: &QuantizeResult, source: TextHueSource) -> &str {
+    match source {
+        TextHueSource::Base => &quantize.base,
+        TextHueSource::Primary => &quantize.primary,
+        TextHueSource::Secondary => &quantize.secondary,
+        TextHueSource::Tertiary => &quantize.tertiary,
+    }
+}
+
 struct AirAreaResult {
     name: String,
     spec: String,
@@ -77,6 +91,7 @@ struct AirAreaResult {
     effective_blur_radius: u32,
     blur_reason: &'static str,
     feather_width: u32,
+    hue_seed: Option<TextHue>,
 }
 
 pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
@@ -140,9 +155,14 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
         let x = rect.x as u32;
         let y = rect.y as u32;
         let section = image::imageops::crop_imm(&source, x, y, rect.width, rect.height).to_image();
-        let before_report = evaluate_contrast(&section);
         let quantize = kmeans_image_n(&section, 4)
             .with_context(|| format!("Analysis failed for area {}", area.name))?;
+        let hue_seed = TextHue::from_hex(seed_hex_for_source(&quantize, resolved.text_hue_source));
+        let contrast_options = ContrastOptions {
+            target_contrast: resolved.text_contrast,
+            hue_seed: hue_seed.as_ref(),
+        };
+        let before_report = evaluate_contrast_with_options(&section, &contrast_options);
 
         let mut processed_crop: Option<RgbaImage> = None;
         let mut blur_applied = false;
@@ -173,7 +193,8 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
                         blur_reason = "no_candidate";
                     } else {
                         let blurred = scale_blur_img_rect_radius(&source, rect, radius, 1.5)?;
-                        let after_report = evaluate_contrast(&blurred);
+                        let after_report =
+                            evaluate_contrast_with_options(&blurred, &contrast_options);
                         if blur_materially_improves(&before_report, &after_report) {
                             processed_crop = Some(blurred);
                             blur_applied = true;
@@ -216,6 +237,7 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
             effective_blur_radius,
             blur_reason,
             feather_width,
+            hue_seed,
         });
 
         if debug {
@@ -230,8 +252,8 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
         }
     }
 
-    // Evaluate scrim recommendations from the final wallpaper pixels so feathers
-    // and overlapping areas are reflected in the metadata.
+    // Evaluate recommendations from the final wallpaper pixels so feathers and
+    // overlapping areas are reflected in the metadata.
     let mut area_metadata = Map::new();
     for result in &analyzed_areas {
         let x = result.rect.x as u32;
@@ -239,7 +261,11 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
         let final_section =
             image::imageops::crop_imm(&wallpaper, x, y, result.rect.width, result.rect.height)
                 .to_image();
-        let final_report = evaluate_contrast(&final_section);
+        let contrast_options = ContrastOptions {
+            target_contrast: resolved.text_contrast,
+            hue_seed: result.hue_seed.as_ref(),
+        };
+        let final_report = evaluate_contrast_with_options(&final_section, &contrast_options);
 
         let mut object = Map::new();
         object.insert("spec".to_string(), Value::String(result.spec.clone()));
@@ -283,6 +309,22 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
             Value::String(result.blur_reason.to_string()),
         );
         object.insert("feather_width".to_string(), json!(result.feather_width));
+        let text = final_report.text;
+        object.insert(
+            "text".to_string(),
+            json!({
+                "color": color_hex(text.color),
+                "mode": text.mode.as_str(),
+                "hue_source": resolved.text_hue_source.as_str(),
+                "pass_rate": json_rounded(text.pass_rate, 4),
+                "min_contrast": json_rounded(text.min_contrast, 2),
+                "fallback_reason": text.fallback_reason,
+                "scrim": {
+                    "color": color_hex(text.scrim.color),
+                    "alpha": json_rounded(text.scrim.alpha, 2),
+                },
+            }),
+        );
         object.insert(
             "scrim".to_string(),
             json!({

@@ -7,8 +7,8 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use tempfile::TempDir;
 use walrus::commands::air::{AirArgs, run_air};
-use walrus::commands::helpers::{blend_scrim_in_place, evaluate_contrast};
-use walrus::config::{AirPreset, Noise, ResolvedAirConfig};
+use walrus::commands::helpers::{blend_scrim_in_place, evaluate_contrast, evaluate_text_color};
+use walrus::config::{AirPreset, Noise, ResolvedAirConfig, TextHueSource};
 use walrus::core::dim::Resolution;
 
 fn preset_map() -> BTreeMap<String, AirPreset> {
@@ -52,6 +52,8 @@ fn resolved(output: &std::path::Path, size: (u32, u32), areas: Vec<String>) -> R
             seed: 0,
         },
         feather_width: None,
+        text_contrast: 7.0,
+        text_hue_source: TextHueSource::Base,
         presets: preset_map(),
     }
 }
@@ -171,6 +173,81 @@ fn assert_metadata_scrims_work(wallpaper: &RgbaImage, area: &Value) {
     }
 }
 
+fn parse_hex_color(hex: &str) -> [u8; 3] {
+    assert!(hex.starts_with('#') && hex.len() == 7, "bad hex {hex}");
+    let parse = |range: std::ops::Range<usize>| u8::from_str_radix(&hex[range], 16).unwrap();
+    [parse(1..3), parse(3..5), parse(5..7)]
+}
+
+fn area_crop(wallpaper: &RgbaImage, rect: &Value) -> RgbaImage {
+    let x = rect["x"].as_u64().unwrap() as u32;
+    let y = rect["y"].as_u64().unwrap() as u32;
+    let width = rect["width"].as_u64().unwrap() as u32;
+    let height = rect["height"].as_u64().unwrap() as u32;
+    image::imageops::crop_imm(wallpaper, x, y, width, height).to_image()
+}
+
+fn assert_metadata_text_works(wallpaper: &RgbaImage, area: &Value) {
+    let rect = &area["rect"];
+    let text = &area["text"];
+    let color_hex = text["color"].as_str().unwrap();
+    let color = parse_hex_color(color_hex);
+    let mode = text["mode"].as_str().unwrap();
+    let reason = text["fallback_reason"].as_str();
+    match mode {
+        "same_hue" => {
+            assert!(reason.is_none());
+            assert_ne!(color, [0, 0, 0]);
+            assert_ne!(color, [255, 255, 255]);
+        }
+        "fallback_bw" => {
+            assert!([color == [0, 0, 0], color == [255, 255, 255]].contains(&true));
+            assert!(matches!(
+                reason,
+                Some("low_seed_chroma" | "same_hue_unattainable")
+            ));
+        }
+        other => panic!("unknown text mode {other}"),
+    }
+    let pass_rate = text["pass_rate"].as_f64().unwrap() as f32;
+    assert!((0.0..=1.0).contains(&pass_rate));
+    assert!(text["min_contrast"].as_f64().unwrap() > 1.0);
+    assert!(matches!(
+        text["hue_source"].as_str(),
+        Some("base" | "primary" | "secondary" | "tertiary")
+    ));
+
+    let target = area["contrast"]["target"].as_f64().unwrap() as f32;
+    assert_eq!(target, 7.0);
+    let crop = area_crop(wallpaper, rect);
+    let actual = evaluate_text_color(&crop, color, target);
+    assert!(
+        (actual.pass_rate - pass_rate).abs() < 1e-3,
+        "metadata pass_rate {pass_rate} != actual {} for {color_hex}",
+        actual.pass_rate
+    );
+
+    let scrim = &text["scrim"];
+    let scrim_hex = scrim["color"].as_str().unwrap();
+    let scrim_color = parse_hex_color(scrim_hex);
+    let alpha = scrim["alpha"].as_f64().unwrap();
+    assert_css_alpha(alpha);
+    let mut blended = crop;
+    blend_scrim_in_place(&mut blended, scrim_color, alpha as f32);
+    let after = evaluate_text_color(&blended, color, target);
+    assert!(
+        after.pass_rate + 1e-6 >= 0.9,
+        "text {} with scrim {scrim_hex}@{alpha} only reached {}",
+        text["color"].as_str().unwrap(),
+        after.pass_rate
+    );
+}
+
+fn assert_metadata_text_and_scrims_work(wallpaper: &RgbaImage, area: &Value) {
+    assert_metadata_scrims_work(wallpaper, area);
+    assert_metadata_text_works(wallpaper, area);
+}
+
 #[test]
 fn air_writes_wallpaper_and_metadata() {
     let tmp = TempDir::new().unwrap();
@@ -195,7 +272,13 @@ fn air_writes_wallpaper_and_metadata() {
     assert_eq!(area["feather_width"].as_u64().unwrap(), 0);
     assert!(area["base"].as_str().is_some());
     assert!(area["primary"].as_str().is_some());
-    assert_eq!(area["contrast"]["target"].as_f64().unwrap(), 4.5);
+    assert_eq!(area["contrast"]["target"].as_f64().unwrap(), 7.0);
+    assert_eq!(area["text"]["mode"].as_str().unwrap(), "fallback_bw");
+    assert_eq!(
+        area["text"]["fallback_reason"].as_str().unwrap(),
+        "low_seed_chroma"
+    );
+    assert_eq!(area["text"]["color"].as_str().unwrap(), "#000000");
     assert_eq!(
         area["contrast"]["required_pass_rate"].as_f64().unwrap(),
         0.9
@@ -206,7 +289,7 @@ fn air_writes_wallpaper_and_metadata() {
     );
     assert_eq!(area["scrim"]["dark_text"]["alpha"].as_f64().unwrap(), 0.0);
     assert!(area["scrim"]["light_text"]["alpha"].as_f64().unwrap() > 0.0);
-    assert_metadata_scrims_work(&wallpaper, area);
+    assert_metadata_text_and_scrims_work(&wallpaper, area);
 }
 
 #[test]
@@ -230,7 +313,7 @@ fn air_leaves_legible_sky_untouched() {
     assert_eq!(area["blur_reason"].as_str().unwrap(), "already_legible");
     assert!(area["contrast"]["dark_text"]["pass_rate"].as_f64().unwrap() >= 0.9);
     assert_eq!(area["scrim"]["dark_text"]["alpha"].as_f64().unwrap(), 0.0);
-    assert_metadata_scrims_work(&wallpaper, area);
+    assert_metadata_text_and_scrims_work(&wallpaper, area);
 }
 
 #[test]
@@ -249,9 +332,13 @@ fn air_uniform_midtone_uses_metadata_without_blur() {
     let metadata = read_metadata(&output);
     let area = &metadata["areas"]["mid"];
     assert!(!area["blur_applied"].as_bool().unwrap());
-    assert_eq!(area["blur_reason"].as_str().unwrap(), "already_legible");
-    assert_eq!(area["scrim"]["dark_text"]["alpha"].as_f64().unwrap(), 0.0);
-    assert_metadata_scrims_work(&wallpaper, area);
+    assert_eq!(
+        area["blur_reason"].as_str().unwrap(),
+        "no_material_improvement"
+    );
+    assert_eq!(area["text"]["mode"].as_str().unwrap(), "fallback_bw");
+    assert!(area["text"]["scrim"]["alpha"].as_f64().unwrap() > 0.0);
+    assert_metadata_text_and_scrims_work(&wallpaper, area);
 }
 
 #[test]
@@ -285,7 +372,109 @@ fn air_textured_pattern_blurs_when_it_improves_contrast() {
             .unwrap()
             < 0.9
     );
-    assert_metadata_scrims_work(&wallpaper, area);
+    assert_metadata_text_and_scrims_work(&wallpaper, area);
+}
+
+#[test]
+fn air_recommends_hue_preserving_text_at_aaa_contrast() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let output = tmp.path().join("wallpaper.png");
+    let source = RgbaImage::from_pixel(128, 32, Rgba([205, 222, 240, 255]));
+    source.save(&input).unwrap();
+    let config = resolved(&output, (128, 32), vec!["sky=0,0,100%,100%".to_string()]);
+
+    run_air(args(&input), &config).unwrap();
+
+    let wallpaper = image::open(&output).unwrap().to_rgba8();
+    assert_eq!(wallpaper, source);
+    let metadata = read_metadata(&output);
+    let area = &metadata["areas"]["sky"];
+    assert_eq!(area["text"]["mode"].as_str().unwrap(), "same_hue");
+    assert_eq!(area["text"]["fallback_reason"], Value::Null);
+    assert_eq!(area["text"]["hue_source"].as_str().unwrap(), "base");
+    assert!(area["text"]["pass_rate"].as_f64().unwrap() >= 0.9);
+    assert!(area["text"]["min_contrast"].as_f64().unwrap() >= 7.0);
+
+    let seed = walrus::color::hct::parse_color(area["base"].as_str().unwrap()).unwrap();
+    let text = parse_hex_color(area["text"]["color"].as_str().unwrap());
+    let actual = walrus::color::hct::from_rgba(text[0], text[1], text[2], 255);
+    let mut drift = (actual.hue() - seed.hue()) % 360.0;
+    if drift > 180.0 {
+        drift -= 360.0;
+    } else if drift < -180.0 {
+        drift += 360.0;
+    }
+    assert!(drift.abs() <= 5.0 + 1e-3, "hue drift {drift}");
+    assert!(actual.chroma() >= 8.0);
+    assert_metadata_text_and_scrims_work(&wallpaper, area);
+}
+
+#[test]
+fn air_falls_back_to_bw_when_same_hue_cannot_reach_target() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let output = tmp.path().join("wallpaper.png");
+    let source = RgbaImage::from_pixel(128, 32, Rgba([110, 140, 170, 255]));
+    source.save(&input).unwrap();
+    let config = resolved(&output, (128, 32), vec!["mid=0,0,100%,100%".to_string()]);
+
+    run_air(args(&input), &config).unwrap();
+
+    let wallpaper = image::open(&output).unwrap().to_rgba8();
+    let metadata = read_metadata(&output);
+    let area = &metadata["areas"]["mid"];
+    assert_eq!(area["text"]["mode"].as_str().unwrap(), "fallback_bw");
+    assert_eq!(
+        area["text"]["fallback_reason"].as_str().unwrap(),
+        "same_hue_unattainable"
+    );
+    assert!(matches!(
+        area["text"]["color"].as_str(),
+        Some("#000000" | "#FFFFFF")
+    ));
+    assert!(area["text"]["scrim"]["alpha"].as_f64().unwrap() > 0.0);
+    assert_metadata_text_and_scrims_work(&wallpaper, area);
+}
+
+#[test]
+fn air_text_config_and_seed_source_are_reflected_in_metadata() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let output = tmp.path().join("wallpaper.png");
+    let mut source = RgbaImage::new(128, 32);
+    for y in 0..32 {
+        for x in 0..128 {
+            let rgb = if x < 96 {
+                [205, 222, 240]
+            } else {
+                [140, 180, 220]
+            };
+            source.put_pixel(x, y, Rgba([rgb[0], rgb[1], rgb[2], 255]));
+        }
+    }
+    source.save(&input).unwrap();
+    let mut config = resolved(&output, (128, 32), vec!["sky=0,0,100%,100%".to_string()]);
+    config.text_contrast = 4.5;
+    config.text_hue_source = TextHueSource::Primary;
+
+    run_air(args(&input), &config).unwrap();
+
+    let metadata = read_metadata(&output);
+    let area = &metadata["areas"]["sky"];
+    assert_eq!(area["contrast"]["target"].as_f64().unwrap(), 4.5);
+    assert_eq!(area["text"]["hue_source"].as_str().unwrap(), "primary");
+    assert_eq!(area["text"]["mode"].as_str().unwrap(), "same_hue");
+    let seed = walrus::color::hct::parse_color(area["primary"].as_str().unwrap()).unwrap();
+    let text = parse_hex_color(area["text"]["color"].as_str().unwrap());
+    let actual = walrus::color::hct::from_rgba(text[0], text[1], text[2], 255);
+    let mut drift = (actual.hue() - seed.hue()) % 360.0;
+    if drift > 180.0 {
+        drift -= 360.0;
+    } else if drift < -180.0 {
+        drift += 360.0;
+    }
+    assert!(drift.abs() <= 5.0 + 1e-3, "hue drift {drift}");
 }
 
 #[test]
@@ -511,7 +700,7 @@ fn air_composites_multiple_areas_in_order() {
         metadata["areas"]["second"]["blur_reason"].as_str().unwrap(),
         "already_legible"
     );
-    assert_metadata_scrims_work(&wallpaper, &metadata["areas"]["first"]);
+    assert_metadata_text_and_scrims_work(&wallpaper, &metadata["areas"]["first"]);
 }
 
 #[test]
