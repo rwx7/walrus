@@ -26,6 +26,7 @@ pub fn str_to_rgba(s: &str) -> Option<Rgba<u8>> {
 /// Convert a CSS color string to an Srgba color.
 /// Supports hex, rgb(), rgba(), hsl(), hsla(), and named colors.
 /// Returns None if the string is not a valid color.
+#[allow(dead_code)]
 pub fn str_to_srgba(s: &str) -> Option<Srgba> {
     let css = CssColor::from_str(s).ok()?;
     Some(Srgba::new(

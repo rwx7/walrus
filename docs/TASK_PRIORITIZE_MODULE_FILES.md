@@ -1,5 +1,7 @@
 # prioritize_files
 
+> **Status: Removed** — The `prioritize` command and the `dotfiles` feature / `regex` dependency have been removed from walrus. This document is retained for historical reference only.
+
 Add a command `prioritize` that reads filenames from top-level subdirectories of a directory. Its purpose is to create a list of files, assigning priorities to each based on naming conventions.
 
 `prioritize [OPTIONS] PREFIX...`

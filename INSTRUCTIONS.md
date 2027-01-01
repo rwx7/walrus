@@ -15,10 +15,8 @@ cargo build --release
 Feature-gated builds (`default` = render, merge, print; the pixel stack is only built with `wallpaper`):
 
 ```sh
-# + airo, metasize, avg-color, quantize, gen-material, gen-kitty, gen-apple (image, libblur, resvg, imagequant)
+# + airify, quantize (image, libblur, resvg, imagequant)
 cargo build --release --no-default-features --features wallpaper
-# + prioritize (regex only)
-cargo build --release --no-default-features --features dotfiles
 cargo build --release --features walrus-full   # everything
 ```
 
@@ -26,12 +24,6 @@ cargo build --release --features walrus-full   # everything
 
 ```sh
 cargo run -- <command> [options]
-```
-
-Example for avgcolor:
-
-```sh
-cargo run -- avgcolor --input <image_path> --area <name,x,y,w,h>
 ```
 
 Example for merge:

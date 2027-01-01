@@ -1,5 +1,7 @@
 # AIRO Command Developer Guide
 
+> **Status: Removed** — The `airo` command has been removed from walrus. Its functionality (glass-effect wallpaper generation) is superseded by `airify`. This document is retained for historical reference only.
+
 ## Overview
 
 The AIRO command generates glass-effect wallpapers with customizable blur, shine, and gradient effects. It transforms a source image into a high-quality themed wallpaper by applying a multi-stage image processing pipeline.

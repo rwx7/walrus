@@ -10,6 +10,7 @@ use resvg::tiny_skia::Pixmap;
 use resvg::usvg;
 
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub enum ImageSource {
     // shortcut: path is only for Debug output here, nothing reads it
     #[allow(dead_code)]
@@ -48,6 +49,7 @@ pub enum Mode {
 
 /// Internal helper for resize logic - accepts borrowed RgbaImage.
 /// Contains all Mode implementations to avoid duplication.
+#[allow(dead_code)]
 fn resize_inner(
     input: &RgbaImage,
     target_width: u32,
@@ -144,6 +146,7 @@ fn resize_inner(
 }
 
 /// Resizes image from file according to `mode` while maintaining aspect rules for each mode.
+#[allow(dead_code)]
 pub fn resize_img(input_file: &str, width: u32, height: u32, mode: Mode) -> Result<RgbaImage> {
     let t = std::time::Instant::now();
     let reader = image::ImageReader::open(input_file)?.with_guessed_format()?;
@@ -195,6 +198,7 @@ pub fn resize_img_fill_fast(input_file: &str, width: u32, height: u32) -> Result
 }
 
 /// Resizes an in-memory RgbaImage buffer according to `mode` while maintaining aspect rules.
+#[allow(dead_code)]
 pub fn resize_img_buffer(
     input: &RgbaImage,
     width: u32,
@@ -204,6 +208,7 @@ pub fn resize_img_buffer(
     resize_inner(input, width, height, mode)
 }
 
+#[allow(dead_code)]
 pub fn resize(
     input_file: &str,
     output_file: &str,
@@ -364,6 +369,7 @@ pub fn scale_blur_bleed(
 
 /// Blur a rectangular region from the original image, sampling real neighbor pixels
 /// when available and mirror-padding only where the image bounds lack pixels.
+#[allow(dead_code)]
 pub fn scale_blur_img_rect(
     img: &RgbaImage,
     rect: crate::core::dim::Rect,
@@ -466,6 +472,7 @@ fn scale_blur_img_rect_inner(
 ///
 /// The tint is alpha-blended over each pixel using the tint's alpha channel.
 /// The pixel alpha channel is preserved.
+#[allow(dead_code)]
 pub fn tint_in_place(img: &mut RgbaImage, color: Rgba<u8>) {
     let ta = color[3] as f32 / 255.0;
     if ta <= 0.001 {
@@ -517,6 +524,7 @@ pub fn noise_in_place(img: &mut RgbaImage, intensity: f32, prob: f32, seed: Opti
 }
 
 /// Draws an Aero-style C-curve reflection across the entire image buffer.
+#[allow(dead_code)]
 pub fn glass_reflection(
     img: &mut RgbaImage,
     start_alpha: f32,
@@ -565,6 +573,7 @@ pub fn glass_reflection(
 }
 
 /// Linear interpolation between two alpha values
+#[allow(dead_code)]
 fn solve_ease_out(start: f32, end: f32, x: f32) -> f32 {
     let y = math::solve_points(x as f64, (0.33, 1.0, 0.68, 1.0)) as f32;
 
@@ -573,6 +582,7 @@ fn solve_ease_out(start: f32, end: f32, x: f32) -> f32 {
 
 /// Screen blend mode helper
 /// Returns the blended channel value
+#[allow(dead_code)]
 fn screen_blend(base: u8, top: u8, alpha: u8) -> u8 {
     let b = base as f32 / 255.0;
     let t = top as f32 / 255.0;
@@ -598,6 +608,7 @@ pub fn extract(input_file: &str, output_file: &str, rect: &Rect) -> Result<()> {
     Ok(())
 }
 
+#[allow(dead_code)]
 pub fn open_file(input_file: &str) -> Result<DynamicImage> {
     Ok(image::ImageReader::open(input_file)?
         .with_guessed_format()?
@@ -607,6 +618,7 @@ pub fn open_file(input_file: &str) -> Result<DynamicImage> {
 /// Save an RgbaImage to a file, converting to RGB if necessary (for JPEG compatibility).
 /// This function handles the automatic RGBA→RGB conversion to prevent codec errors
 /// when saving to formats that don't support alpha channels.
+#[allow(dead_code)]
 pub fn save_rgba_image(img: &RgbaImage, output_file: &str) -> Result<()> {
     // Convert RGBA to RGB for JPEG and other formats that don't support alpha
     DynamicImage::ImageRgba8(img.clone())
@@ -616,6 +628,7 @@ pub fn save_rgba_image(img: &RgbaImage, output_file: &str) -> Result<()> {
 }
 
 /// Converts an SVG file to PNG using resvg.
+#[allow(dead_code)]
 pub fn svg_to_png(input_file: &str, output_file: &str) -> Result<()> {
     let svg_data = std::fs::read_to_string(input_file)?;
     let tree = usvg::Tree::from_str(&svg_data, &usvg::Options::default())?;
@@ -631,6 +644,7 @@ pub fn svg_to_png(input_file: &str, output_file: &str) -> Result<()> {
     Ok(())
 }
 
+#[allow(dead_code)]
 pub fn svg_to_rgba_buffer(svg_str: &str) -> Result<RgbaImage> {
     let tree = usvg::Tree::from_str(svg_str, &usvg::Options::default())?;
     let pixmap_size = tree.size().to_int_size();

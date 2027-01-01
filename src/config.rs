@@ -12,6 +12,7 @@ use std::path::PathBuf;
 /// Alignment options for band positioning along the bar axis
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
+#[allow(dead_code)]
 pub enum Alignment {
     Start,
     Middle,
@@ -20,6 +21,7 @@ pub enum Alignment {
 
 /// Band configuration for airo command (user-facing, flexible input)
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[allow(dead_code)]
 pub struct UserBand {
     /// Unit position along the bar axis - can be percentage string or pixel count
     /// If None, alignment must be Some
@@ -40,6 +42,7 @@ pub struct UserBand {
 
 /// Band configuration for airo command (resolved, concrete values)
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[allow(dead_code)]
 pub struct Band {
     /// Unit position along the bar axis (always pixels after resolution, if specified)
     pub u: Option<i32>,
@@ -54,6 +57,7 @@ pub struct Band {
     pub opacity: f32,
 }
 
+#[allow(dead_code)]
 impl Band {
     /// Determine if bar is vertical based on rect dimensions
     pub fn is_vertical(bar_rect: &dim::Rect) -> bool {
@@ -264,6 +268,7 @@ mod bar_serde {
 
 /// Airo command configuration (user-facing, flexible input)
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[allow(dead_code)]
 pub struct UserAiroConfig {
     pub bands: Vec<UserBand>,
     pub noise: Noise,
@@ -294,6 +299,7 @@ pub struct UserAiroConfig {
 
 /// Airo command configuration (resolved, concrete values)
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct ResolvedAiroConfig {
     pub bands: Vec<Band>,
     pub noise: Noise,
@@ -317,6 +323,7 @@ pub struct ResolvedAiroConfig {
 }
 
 impl UserAiroConfig {
+    #[allow(dead_code)]
     pub(crate) fn apply_overrides(&mut self, overrides: &Value) {
         let base_value = serde_json::to_value(&*self).expect("Failed to serialize UserAiroConfig");
         let mut merged = base_value;
@@ -327,6 +334,7 @@ impl UserAiroConfig {
 
     /// Parse a size string (eg. "2560x1440") and set `self.size`.
     /// Validates format: must be "WIDTHxHEIGHT" with positive integers.
+    #[allow(dead_code)]
     pub fn parse_size(&mut self, s: &str) -> Result<()> {
         let s = s.trim();
         if s.is_empty() {
@@ -354,6 +362,7 @@ impl UserAiroConfig {
 
     /// Parse a bar rect string (eg. "0,0,100%,32") and set `self.bar`.
     /// Validates format: must be "X,Y,WIDTH,HEIGHT" with optional % units.
+    #[allow(dead_code)]
     pub fn parse_bar(&mut self, s: &str) -> Result<()> {
         let s = s.trim();
         if s.is_empty() {
@@ -383,6 +392,7 @@ impl UserAiroConfig {
     }
 }
 
+#[allow(dead_code)]
 impl UserAiroConfig {
     /// Helper function to parse a dimension string which can be:
     /// - A percentage: "50%"
@@ -637,6 +647,7 @@ pub fn load_config(cli_config_path: Option<&str>) -> anyhow::Result<Config> {
 /// Recursively merge source JSON value into destination.
 /// For objects, this does a deep merge of all fields.
 /// For arrays and primitives, source completely replaces destination.
+#[allow(dead_code)]
 fn deep_merge(dest: &mut serde_json::Value, source: &serde_json::Value) {
     use serde_json::Value;
 

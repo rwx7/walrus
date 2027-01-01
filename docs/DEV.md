@@ -23,13 +23,8 @@ src/
 ├── lib.rs               # Public module exports
 ├── commands/            # Subcommand handlers
 │   ├── mod.rs           # Module re-exports
-│   ├── prioritize.rs    # ✅ NEW: Prioritize command (354 lines, 15 unit tests)
-│   ├── avg_color.rs     # Average color extraction
-│   ├── gen_material.rs  # Material Design color generation
-│   ├── gen_apple.rs     # Apple color token generation
-│   ├── gen_kitty.rs     # Kitty terminal config generation
-│   ├── render.rs        # Template rendering with Minijinja
-│   ├── airo.rs          # AIRO color system
+│   ├── airify.rs        # Airify: composite wallpaper areas, metadata, Material theme sidecar
+│   ├── gen_material.rs  # Material Design color generation (library, used by airify --gen-theme)
 │   ├── quantize.rs      # Image quantization
 │   ├── merge.rs         # Merge operations
 │   ├── print.rs         # Print/display utilities
@@ -61,18 +56,15 @@ src/
 └── config.rs            # Configuration loading
 
 tests/
-├── prioritize.rs        # ✅ Integration tests for prioritize command (8 tests)
+├── airify.rs            # Integration tests for airify command
 ├── fixtures/            # Test data
-│   └── prioritize/      # Command-specific fixtures
-└── render_tests.rs      # Render integration tests
+├── render_tests.rs      # Render integration tests
+└── go_compat_tests.rs   # Go compatibility tests
 
 docs/
-├── TASK_PRIORITIZE_MODULE_FILES.md  # Task specification
-├── PRIORITIZE_DEV.md    # ✅ UPDATED: Implementation plan & notes
-├── PRIORITIZE_SUMMARY.md # ✅ NEW: Quick reference guide
-└── ... (other documentation)
+├── ... (other documentation)
 
-Cargo.toml              # Dependencies and metadata (regex added, ignore removed)
+Cargo.toml              # Dependencies and metadata
 Bakefile                # ✅ UPDATED: Added test() and lint() functions
 ```
 
@@ -332,8 +324,8 @@ cargo build --release
 ```bash
 cargo test                          # All tests
 cargo test --lib                    # Unit tests only
-cargo test --test prioritize        # Specific integration test
-cargo test --lib commands::prioritize::tests  # Specific unit test module
+cargo test --test airify --features wallpaper  # Airify integration test
+cargo test --lib commands::gen_material::tests  # Specific unit test module
 ```
 
 ### Check & Lint
@@ -356,9 +348,6 @@ cargo clippy                        # Linting (install if needed)
 | `palette`              | Color math             | Color space conversions        |
 | `material-colors`      | Material Design colors | MCU material color algorithms  |
 | `minijinja`            | Template rendering     | Jinja2-like templating         |
-| `ignore`               | Gitignore handling     | Respects `.gitignore` files    |
-| `regex`                | Pattern matching       | Flexible text parsing          |
-| `rayon`                | Parallelism            | Data parallelism (when needed) |
 | `tempfile`             | Temp file handling     | Safe temp file creation        |
 
 ---

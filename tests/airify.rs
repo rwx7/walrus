@@ -6,7 +6,7 @@ use image::{Rgba, RgbaImage};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use tempfile::TempDir;
-use walrus::commands::air::{AirArgs, run_air};
+use walrus::commands::airify::{AirifyArgs, run_airify};
 use walrus::commands::helpers::{
     ContrastOptions, auto_blur_radius, blend_scrim_in_place, evaluate_contrast,
     evaluate_contrast_with_options, evaluate_text_color,
@@ -67,12 +67,15 @@ fn clear_legacy_overrides(config: &mut ResolvedAirConfig) {
     config.feather_width = None;
 }
 
-fn args(input: &std::path::Path) -> AirArgs {
-    AirArgs {
+fn args(input: &std::path::Path) -> AirifyArgs {
+    AirifyArgs {
         input: input.to_string_lossy().into_owned(),
         output: None,
         size: None,
         area: Vec::new(),
+        gen_theme: None,
+        material_variant: "tonal_spot".to_string(),
+        material_mode: "dark".to_string(),
         entropy_threshold: None,
         blur_radius: None,
         feather_width: None,
@@ -84,7 +87,7 @@ fn args(input: &std::path::Path) -> AirArgs {
 #[derive(clap::Parser)]
 struct PreviewCli {
     #[command(flatten)]
-    air: AirArgs,
+    air: AirifyArgs,
 }
 
 fn read_metadata(output: &std::path::Path) -> Value {
@@ -274,7 +277,7 @@ fn air_writes_wallpaper_and_metadata() {
     source.save(&input).unwrap();
     let config = resolved(&output, (32, 32), vec!["top=0,0,100%,100%".to_string()]);
 
-    run_air(args(&input), &config).unwrap();
+    run_airify(args(&input), &config).unwrap();
 
     let wallpaper = image::open(&output).unwrap().to_rgba8();
     assert_eq!(wallpaper.dimensions(), (32, 32));
@@ -319,7 +322,7 @@ fn air_leaves_legible_sky_untouched() {
     source.save(&input).unwrap();
     let config = resolved(&output, (128, 32), vec!["sky=0,0,100%,100%".to_string()]);
 
-    run_air(args(&input), &config).unwrap();
+    run_airify(args(&input), &config).unwrap();
 
     let wallpaper = image::open(&output).unwrap().to_rgba8();
     assert_eq!(wallpaper, source);
@@ -343,7 +346,7 @@ fn air_uniform_midtone_uses_metadata_without_blur() {
     source.save(&input).unwrap();
     let config = resolved(&output, (128, 32), vec!["mid=0,0,100%,100%".to_string()]);
 
-    run_air(args(&input), &config).unwrap();
+    run_airify(args(&input), &config).unwrap();
 
     let wallpaper = image::open(&output).unwrap().to_rgba8();
     assert_eq!(wallpaper, source);
@@ -368,7 +371,7 @@ fn air_textured_pattern_blurs_when_blur_meets_target() {
     source.save(&input).unwrap();
     let config = resolved(&output, (128, 32), vec!["top=0,0,100%,100%".to_string()]);
 
-    run_air(args(&input), &config).unwrap();
+    run_airify(args(&input), &config).unwrap();
 
     let wallpaper = image::open(&output).unwrap().to_rgba8();
     assert!(
@@ -405,7 +408,7 @@ fn air_blur_discarded_when_it_fails_target_contrast() {
     source.save(&input).unwrap();
     let config = resolved(&output, (128, 32), vec!["top=0,0,100%,100%".to_string()]);
 
-    run_air(args(&input), &config).unwrap();
+    run_airify(args(&input), &config).unwrap();
 
     let wallpaper = image::open(&output).unwrap().to_rgba8();
     assert_eq!(wallpaper, source);
@@ -434,7 +437,7 @@ fn air_metadata_built_from_single_pass_not_final_wallpaper() {
         seed: 1,
     };
 
-    run_air(args(&input), &config).unwrap();
+    run_airify(args(&input), &config).unwrap();
 
     let metadata = read_metadata(&output);
     let area = &metadata["areas"]["top"];
@@ -475,7 +478,7 @@ fn air_recommends_hue_preserving_text_at_aaa_contrast() {
     source.save(&input).unwrap();
     let config = resolved(&output, (128, 32), vec!["sky=0,0,100%,100%".to_string()]);
 
-    run_air(args(&input), &config).unwrap();
+    run_airify(args(&input), &config).unwrap();
 
     let wallpaper = image::open(&output).unwrap().to_rgba8();
     assert_eq!(wallpaper, source);
@@ -510,7 +513,7 @@ fn air_falls_back_to_bw_when_same_hue_cannot_reach_target() {
     source.save(&input).unwrap();
     let config = resolved(&output, (128, 32), vec!["mid=0,0,100%,100%".to_string()]);
 
-    run_air(args(&input), &config).unwrap();
+    run_airify(args(&input), &config).unwrap();
 
     let wallpaper = image::open(&output).unwrap().to_rgba8();
     let metadata = read_metadata(&output);
@@ -549,7 +552,7 @@ fn air_text_config_and_seed_source_are_reflected_in_metadata() {
     config.text_contrast = 4.5;
     config.text_hue_source = TextHueSource::Primary;
 
-    run_air(args(&input), &config).unwrap();
+    run_airify(args(&input), &config).unwrap();
 
     let metadata = read_metadata(&output);
     let area = &metadata["areas"]["sky"];
@@ -579,7 +582,7 @@ fn air_hidden_entropy_threshold_does_not_gate_pixels() {
     let mut air_args = args(&input);
     air_args.entropy_threshold = Some(1000.0);
 
-    run_air(air_args, &config).unwrap();
+    run_airify(air_args, &config).unwrap();
 
     let wallpaper = image::open(&output).unwrap().to_rgba8();
     let metadata = read_metadata(&output);
@@ -604,7 +607,7 @@ fn air_manual_blur_radius_is_true_final_pixels_and_zero_disables() {
     let mut manual = args(&input);
     manual.blur_radius = Some(4);
     manual.feather_width = Some(3);
-    run_air(manual, &config).unwrap();
+    run_airify(manual, &config).unwrap();
     let metadata = read_metadata(&output);
     let area = &metadata["areas"]["top"];
     assert!(area["blur_applied"].as_bool().unwrap());
@@ -620,7 +623,7 @@ fn air_manual_blur_radius_is_true_final_pixels_and_zero_disables() {
     );
     let mut disabled = args(&input);
     disabled.blur_radius = Some(0);
-    run_air(disabled, &disabled_config).unwrap();
+    run_airify(disabled, &disabled_config).unwrap();
     let wallpaper = image::open(&disabled_output).unwrap().to_rgba8();
     assert_eq!(wallpaper, band_pattern());
     let metadata = read_metadata(&disabled_output);
@@ -643,7 +646,7 @@ fn air_cli_knobs_override_config() {
     air_args.blur_radius = Some(2);
     air_args.feather_width = Some(2);
 
-    run_air(air_args, &config).unwrap();
+    run_airify(air_args, &config).unwrap();
 
     let metadata = read_metadata(&output);
     let area = &metadata["areas"]["top"];
@@ -664,7 +667,7 @@ fn air_explicit_preset_applies_manual_values() {
     let mut air_args = args(&input);
     air_args.preset = Some("high".to_string());
 
-    run_air(air_args, &config).unwrap();
+    run_airify(air_args, &config).unwrap();
 
     let metadata = read_metadata(&output);
     let area = &metadata["areas"]["top"];
@@ -686,7 +689,7 @@ fn air_explicit_low_preset_disables_automatic_blur() {
     let mut air_args = args(&input);
     air_args.preset = Some("low".to_string());
 
-    run_air(air_args, &config).unwrap();
+    run_airify(air_args, &config).unwrap();
 
     let wallpaper = image::open(&output).unwrap().to_rgba8();
     assert_eq!(wallpaper, source);
@@ -706,7 +709,7 @@ fn air_automatic_preset_is_recorded_as_auto() {
     let mut config = resolved(&output, (128, 32), vec!["top=0,0,100%,100%".to_string()]);
     clear_legacy_overrides(&mut config);
 
-    run_air(args(&input), &config).unwrap();
+    run_airify(args(&input), &config).unwrap();
 
     let metadata = read_metadata(&output);
     assert_eq!(metadata["areas"]["top"]["preset"].as_str().unwrap(), "auto");
@@ -722,7 +725,7 @@ fn air_unknown_preset_returns_error() {
     let mut air_args = args(&input);
     air_args.preset = Some("missing".to_string());
 
-    assert!(run_air(air_args, &config).is_err());
+    assert!(run_airify(air_args, &config).is_err());
 }
 
 #[test]
@@ -746,7 +749,7 @@ fn air_legacy_fields_override_preset() {
     let mut air_args = args(&input);
     air_args.preset = Some("high".to_string());
 
-    run_air(air_args, &config).unwrap();
+    run_airify(air_args, &config).unwrap();
 
     let metadata = read_metadata(&output);
     let area = &metadata["areas"]["top"];
@@ -772,7 +775,7 @@ fn air_composites_multiple_areas_in_order() {
         ],
     );
 
-    run_air(args(&input), &config).unwrap();
+    run_airify(args(&input), &config).unwrap();
 
     let wallpaper = image::open(&output).unwrap().to_rgba8();
     assert_eq!(wallpaper.dimensions(), (128, 32));
@@ -813,10 +816,10 @@ fn air_preview_draws_centered_glyphs() {
         vec!["top=0,0,100%,100%".to_string()],
     );
 
-    run_air(args(&input), &plain_config).unwrap();
+    run_airify(args(&input), &plain_config).unwrap();
     let mut preview_args = args(&input);
     preview_args.preview = true;
-    run_air(preview_args, &preview_config).unwrap();
+    run_airify(preview_args, &preview_config).unwrap();
 
     let plain = image::open(&plain_output).unwrap().to_rgba8();
     let preview = image::open(&preview_output).unwrap().to_rgba8();
@@ -873,7 +876,7 @@ fn air_preview_tiny_area_does_not_panic() {
     let mut preview_args = args(&input);
     preview_args.preview = true;
 
-    run_air(preview_args, &config).unwrap();
+    run_airify(preview_args, &config).unwrap();
 
     let wallpaper = image::open(&output).unwrap().to_rgba8();
     assert_eq!(wallpaper.dimensions(), (1, 1));
@@ -908,7 +911,7 @@ fn air_tiny_image_does_not_panic() {
         .unwrap();
     let config = resolved(&output, (1, 1), vec!["top=0,0,100%,100%".to_string()]);
 
-    run_air(args(&input), &config).unwrap();
+    run_airify(args(&input), &config).unwrap();
 
     let wallpaper = image::open(&output).unwrap().to_rgba8();
     assert_eq!(wallpaper.dimensions(), (1, 1));
@@ -951,7 +954,7 @@ fn air_realistic_2560x1440_under_500ms() {
         ],
     );
     let start = std::time::Instant::now();
-    run_air(args(&input), &config).unwrap();
+    run_airify(args(&input), &config).unwrap();
     let elapsed = start.elapsed();
     eprintln!("air elapsed: {elapsed:?}");
     assert!(elapsed.as_millis() < 500, "air took {elapsed:?}");

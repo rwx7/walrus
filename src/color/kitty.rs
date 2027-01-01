@@ -6,6 +6,7 @@ use std::path::Path;
 
 /// Wrapper around palette::Srgb that serializes to CSS hex string (#rrggbb)
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[allow(dead_code)]
 pub struct SerializableSrgb(pub Srgb);
 
 impl Serialize for SerializableSrgb {
@@ -24,6 +25,7 @@ impl Serialize for SerializableSrgb {
 
 /// Kitty terminal theme structure
 #[derive(Debug, Serialize, Clone)]
+#[allow(dead_code)]
 pub struct KittyTheme {
     pub background: SerializableSrgb,
     pub background_fg: SerializableSrgb,
@@ -45,6 +47,7 @@ pub struct KittyTheme {
 
 /// ANSI color names mapping
 #[derive(Debug, Serialize, Clone)]
+#[allow(dead_code)]
 pub struct AnsiColors {
     pub black: SerializableSrgb,
     pub red: SerializableSrgb,
@@ -97,6 +100,7 @@ fn parse_color(
 }
 
 /// Parse a kitty theme file
+#[allow(dead_code)]
 pub fn parse_kitty_theme(path: &Path) -> Result<KittyTheme, String> {
     let content = fs::read_to_string(path).map_err(|e| format!("Failed to read file: {}", e))?;
 

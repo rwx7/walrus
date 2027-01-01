@@ -385,10 +385,12 @@ pub fn hc_text(hct: Hct) -> Hct {
     }
 }
 
+#[allow(dead_code)]
 pub fn black() -> Hct {
     Hct::from_int(0xFF000000)
 }
 
+#[allow(dead_code)]
 pub fn white() -> Hct {
     Hct::from_int(0xFFFFFFFF)
 }
@@ -405,6 +407,7 @@ pub fn white() -> Hct {
 /// * `percent` - The interpolation factor (0.0 = fully hct1, 1.0 = fully hct2).
 /// # Returns
 /// * `Hct` - The interpolated HCT color.
+#[allow(dead_code)]
 pub fn mix(hct1: Hct, hct2: Hct, percent: f32) -> Hct {
     let percent = percent.clamp(0.0, 1.0);
     let inv_percent = 1.0 - percent;
@@ -602,6 +605,7 @@ pub fn wcag_contrast(hct1: Hct, hct2: Hct) -> f32 {
 /// * `amount` - The amount to adjust (-100 to +100).
 /// # Returns
 /// * `Hct` - The adjusted HCT color.
+#[allow(dead_code)]
 pub fn adjust_tone(hct: Hct, amount: f32) -> Hct {
     let new_tone = (hct.tone() + amount as f64).clamp(0.0, 100.0);
     set_tone(hct, new_tone)
@@ -617,6 +621,7 @@ pub fn adjust_tone(hct: Hct, amount: f32) -> Hct {
 /// * `amount` - The amount to darken (positive value).
 /// # Returns
 /// * `Hct` - The darkened HCT color.
+#[allow(dead_code)]
 pub fn darken(hct: Hct, amount: f32) -> Hct {
     adjust_tone(hct, -amount)
 }
@@ -631,6 +636,7 @@ pub fn darken(hct: Hct, amount: f32) -> Hct {
 /// * `amount` - The amount to lighten (positive value).
 /// # Returns
 /// * `Hct` - The lightened HCT color.
+#[allow(dead_code)]
 pub fn lighten(hct: Hct, amount: f32) -> Hct {
     adjust_tone(hct, amount)
 }

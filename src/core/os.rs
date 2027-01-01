@@ -20,6 +20,7 @@ pub fn expand(path: &str) -> String {
 /// Run a system command and ensure it completes successfully.
 /// # Arguments
 /// * `args` - A slice of command arguments, where the first element is the command name.
+#[allow(dead_code)]
 pub fn run_cmd(args: &[&str]) -> Result<()> {
     let status = Command::new(args[0])
         .args(&args[1..])

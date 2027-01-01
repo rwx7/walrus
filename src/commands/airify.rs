@@ -1,5 +1,7 @@
-//! `air` command: composite named areas into one wallpaper and write metadata.
+//! `airify` command: composite named areas into one wallpaper, write metadata,
+//! and emit a Material Design theme sidecar for WM customization.
 
+use crate::commands::gen_material::{generate_theme, Mode};
 use crate::commands::helpers::{
     ContrastOptions, ContrastReport, QuantizeResult, TextHue, auto_blur_radius, auto_feather_width,
     composite_rect, draw_area_preview_at, evaluate_contrast_with_options, kmeans_image_n,
@@ -10,13 +12,13 @@ use crate::core::dim::{Rect, Resolution};
 use crate::core::image::{self as core_image, noise_in_place, scale_blur_img_rect_radius};
 use anyhow::{Context, Result, anyhow};
 use clap::Args;
-use image::{ImageFormat, RgbaImage};
+use image::{imageops::crop_imm, ImageFormat, RgbaImage};
 use serde_json::{Map, Value, json};
 use std::path::Path;
 use std::time::Instant;
 
 #[derive(Args, Clone, Debug)]
-pub struct AirArgs {
+pub struct AirifyArgs {
     /// Source image path
     pub input: String,
 
@@ -31,6 +33,20 @@ pub struct AirArgs {
     /// Named area spec: name=x,y,width,height (repeatable)
     #[arg(long)]
     pub area: Vec<String>,
+
+    /// Generate a Material Design theme from this area (same `x,y,w,h` parser
+    /// as `--area`) and append it to the sidecar JSON. Dimensions are required.
+    #[arg(long)]
+    pub gen_theme: Option<String>,
+
+    /// Material Design scheme variant (tonal_spot, vibrant, expressive,
+    /// content, neutral, monochrome, fidelity, fruit_salad, rainbow)
+    #[arg(long, default_value = "tonal_spot")]
+    pub material_variant: String,
+
+    /// Material Design theme mode (light or dark)
+    #[arg(long, default_value = "dark")]
+    pub material_mode: String,
 
     /// Deprecated legacy flag; entropy gating has been replaced by contrast analysis
     #[arg(long = "entropy-threshold", hide = true)]
@@ -94,7 +110,7 @@ struct AirAreaResult {
     report: ContrastReport,
 }
 
-pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
+pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> {
     let debug = std::env::var("WALRUS_DEBUG").is_ok();
     let total_start = Instant::now();
     let size = match &args.size {
@@ -117,7 +133,7 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
     let source = core_image::resize_img_fill_fast(&args.input, size.width, size.height)
         .with_context(|| format!("Failed to resize input image: {}", args.input))?;
     if debug {
-        eprintln!("[air] decode+resize took {:?}", resize_start.elapsed());
+        eprintln!("[airify] decode+resize took {:?}", resize_start.elapsed());
     }
     let mut wallpaper = source.clone();
 
@@ -257,7 +273,7 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
 
         if debug {
             eprintln!(
-                "[air] area '{}' took {:?} (blur_applied={}, radius={}, reason={})",
+                "[airify] area '{}' took {:?} (blur_applied={}, radius={}, reason={})",
                 area.name,
                 area_start.elapsed(),
                 blur_applied,
@@ -395,14 +411,46 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
         .save_with_format(output_path, format)
         .with_context(|| format!("Failed to save wallpaper: {}", output))?;
     if debug {
-        eprintln!("[air] save took {:?}", save_start.elapsed());
+        eprintln!("[airify] save took {:?}", save_start.elapsed());
     }
+
+    // Optional Material Design theme sidecar, quantized from a named area of
+    // the wallpaper so it stays in harmony with the image.
+    let material_theme = if let Some(spec) = &args.gen_theme {
+        let Some((_area, rect)) = resolve_area_rect(&source, spec)?
+        else {
+            return Err(anyhow!(
+                "gen-theme area '{}' is empty or outside the image",
+                spec
+            ));
+        };
+        let section = crop_imm(
+            &source,
+            rect.x as u32,
+            rect.y as u32,
+            rect.width,
+            rect.height,
+        )
+        .to_image();
+        let quantize = kmeans_image_n(&section, 4)
+            .with_context(|| format!("Theme analysis failed for area '{}'", spec))?;
+        let source_color = &quantize.base;
+        let mode = match args.material_mode.to_lowercase().as_str() {
+            "light" => Mode::Light,
+            _ => Mode::Dark,
+        };
+        let theme = generate_theme(source_color, &args.material_variant, mode)?;
+        Some(serde_json::to_value(&theme).context("Failed to serialize material theme")?)
+    } else {
+        None
+    };
 
     let metadata = json!({
         "input": args.input,
         "size": format!("{}x{}", size.width, size.height),
         "output": output,
         "areas": Value::Object(area_metadata),
+        "material_theme": material_theme,
     });
     let metadata_path = output_path.with_extension("json");
     let metadata_string =
@@ -410,7 +458,7 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
     std::fs::write(&metadata_path, metadata_string)
         .with_context(|| format!("Failed to write metadata: {}", metadata_path.display()))?;
     if debug {
-        eprintln!("[air] total took {:?}", total_start.elapsed());
+        eprintln!("[airify] total took {:?}", total_start.elapsed());
     }
     eprintln!("Wrote {} and {}", output, metadata_path.display());
     Ok(())

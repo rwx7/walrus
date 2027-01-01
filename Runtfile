@@ -49,43 +49,11 @@ lint() {
 # Run comprehensive tests
 test() {
 	cargo test --lib
-	cargo test --test prioritize --features dotfiles
 	cargo test --test render_tests
-	cargo test --test gen_kitty --features wallpaper
+	cargo test --test airify --features wallpaper
 }
 
 walrus_cmd=$(readlink -f ./target/debug/walrus)
-
-airo() {
-	input_file="$HOME/Pictures/faves/macro-plants-flowers-nature-wallpaper-2bfe21c5b7e3528ae74fd2d0fc02f81b.jpg"
-	#input_file="$HOME/Pictures/faves/wallhaven-0qv9qq.jpg"
-	#input_file="$HOME/Pictures/faves/wallhaven-8gg652.jpg"
-	#input_file="${1:-$HOME/Pictures/faves/cloud-slovakia-strbske-pleso-high-tatras-wallpaper-a8969dd8a0609c6850ccc17ef892944a.jpg}"
-	output_file="${2:-$HOME/tmp/airo.jpg}"
-	cd ~/tmp
-	"$walrus_cmd" airo "$input_file" "$output_file" --size 2560x1440 --bar 0,0,100%,32 --mode light "$@"
-}
-
-# Use this to test airo command by picking an image.
-airo-pick() {
-	cargo build
-
-	set -x
-	export RUST_BACKTRACE=1
-	local output_file="$HOME/tmp/airo.jpg"
-
-	cd ~/tmp
-	local input_file="$(swayimg -g ~/Pictures/faves)"
-	rm -rf ~/tmp/*
-	echo "Input file: $input_file"
-	identify "$input_file"
-	"$walrus_cmd" airo "$input_file" "$output_file" --mode light \
-		--size 1366x768 \
-		--bar 0,0,100%,16 \
-		--output-blurred "$HOME/tmp/airo_blurred.jpg" \
-		--output-bar "$HOME/tmp/airo_bar.png"
-	identify "$output_file"
-}
 
 quantize() {
 	cargo build
@@ -93,33 +61,6 @@ quantize() {
 	output_file="${2:-$HOME/tmp/quantized.json}"
 	cd ~/tmp
 	"$walrus_cmd" quantize "$input_file" --output "$output_file"
-}
-
-metasize() {
-	set -x
-	export RUST_BACKTRACE=1
-	local output_file="$HOME/tmp/airo.jpg"
-
-	rs-install
-
-	cd ~/tmp
-	local input_file="$(swayimg -g ~/Pictures/best)"
-	rm -rf ~/tmp/*
-	echo "Input file: $input_file"
-	#"$walrus_cmd" airo "$input_file" "$output_file" --size 2560x1440 --bar 0,0,100%,24 --mode light
-	"$walrus_cmd" metasize \
-		--size 1366x768 \
-		--bar 0,0,100%,24 \
-		--region 'center=10%,10%,80%,80%' \
-		--region 'top_left=0,0,10%,24' \
-		--region 'top_middle=45%,0,10%,24' \
-		--region 'top_right=80%,0,18%,24' \
-		--region 'left_middle=0,45%,16,10%' \
-		--output "$HOME/tmp/wallpaper.png" \
-		--output-blurred "$HOME/tmp/wallpaper_blurred.png" \
-		"$input_file"
-
-	"$walrus_cmd" print ~/tmp/wallpaper.json -f center
 }
 
 # Gets pixel value at (x,y) from the generated shine image for debugging
@@ -136,7 +77,7 @@ air-wallpaper() {
 	local IMAGE="${1:-$HOME/Pictures/sunrise_over_the_hani_rice_terraces_yunnan-1qboicu5qx8i1.png}"
 	# local EXE=target/release/walrus
 	# 2560x1440 wallpaper; left=0,30%,32,40% places a 32px-wide bar from 30% to 70% height
-	walrus air "$IMAGE" --size 2560x1440 --output ~/tmp/wallpaper.png \
+	walrus airify "$IMAGE" --size 2560x1440 --output ~/tmp/wallpaper.png \
 		--area top_left=0,0,20%,32 \
 		--area top_center=30%,0,40%,32 \
 		--area top_right=80%,0,20%,32 \

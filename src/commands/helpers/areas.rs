@@ -11,6 +11,7 @@ pub struct AreaSpec {
 }
 
 #[derive(Debug)]
+#[allow(dead_code)]
 pub struct AreaAnalysis {
     pub name: String,
     pub spec: String,
@@ -85,6 +86,7 @@ pub fn resolve_area_rect(img: &RgbaImage, input: &str) -> Result<Option<(AreaSpe
     Ok(Some((area, rect)))
 }
 
+#[allow(dead_code)]
 pub fn analyze_area(
     img: &RgbaImage,
     input: &str,
@@ -106,10 +108,12 @@ pub fn analyze_area(
     }))
 }
 
+#[allow(dead_code)]
 pub fn scrim_needed(entropy: f32, scrim_alpha: f32, threshold: f32) -> bool {
     entropy >= threshold && scrim_alpha > 0.0
 }
 
+#[allow(dead_code)]
 pub fn composite_area(
     source: &RgbaImage,
     output: &mut RgbaImage,

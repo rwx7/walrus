@@ -1,5 +1,7 @@
 # Prioritize Command - Implementation Summary
 
+> **Status: Removed** — The `prioritize` command and the `dotfiles` feature / `regex` dependency have been removed from walrus. This document is retained for historical reference only.
+
 **Status**: ✅ Complete and optimized
 
 ## Overview

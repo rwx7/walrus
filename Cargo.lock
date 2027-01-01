@@ -3010,7 +3010,6 @@ dependencies = [
  "minijinja",
  "palette",
  "rand 0.9.2",
- "regex",
  "resvg",
  "serde",
  "serde_json",

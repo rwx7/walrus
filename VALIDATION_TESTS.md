@@ -12,7 +12,7 @@ This document demonstrates the **fail-fast validation** implemented via custom s
 
 ### ❌ Invalid Size Formats (Rejected at Deserialization)
 
-- `"invalid_size"` → **Error**: `Invalid size format 'invalid_size' (expected 'WIDTHxHEIGHT', e.g. '1366x768') for key `airo.size``
+- `"invalid_size"` → **Error**: `Invalid size format 'invalid_size' (expected 'WIDTHxHEIGHT', e.g. '1366x768') for key `air.size``
 
 ### ✅ Valid Bar Formats (Accepted)
 
@@ -22,7 +22,7 @@ This document demonstrates the **fail-fast validation** implemented via custom s
 
 ### ❌ Invalid Bar Formats (Rejected at Deserialization)
 
-- `"invalid,bar,format"` → **Error**: `Invalid bar format 'invalid,bar,format' (expected 'X,Y,WIDTH,HEIGHT' with optional %, e.g., '0,0,100%,24') for key `airo.bar``
+- `"invalid,bar,format"` → **Error**: `Invalid bar format 'invalid,bar,format' (expected 'X,Y,WIDTH,HEIGHT' with optional %, e.g. '0,0,100%,24') for key `air.bar``
 - `"0,0"` → Too few components (needs 4)
 - `"a,b,c,d"` → Non-numeric values
 
@@ -49,23 +49,16 @@ Custom deserializers located in [src/config.rs](src/config.rs):
 
 ```rust
 #[derive(Deserialize, Debug)]
-pub struct UserAiroConfig {
+pub struct UserAirConfig {
     #[serde(default, with = "size_serde")]
     pub size: Option<String>,
-
-    #[serde(default, with = "bar_serde")]
-    pub bar: Option<String>,
-
-    // ... other fields
-}
-```
 
 ## Failure Behavior
 
 - **When**: Config JSON is parsed (during `config.load()`)
 - **Result**: Process exits with error message, never enters rendering pipeline
 - **Error Chain**: serde deserializer error → wrapped in `anyhow::Result` → printed to stderr
-- **Example**: `Error loading config: Invalid size format ... for key `airo.size``
+- **Example**: `Error loading config: Invalid size format ... for key `air.size``
 
 ## Key Principles
 
@@ -80,16 +73,16 @@ Run validation tests:
 
 ```bash
 # Valid size format
-cargo run -- airo image.jpg output.jpg --config <(echo '{...,"size":"1920x1080",...}')
+cargo run -- airify image.jpg output.jpg --config <(echo '{...,"size":"1920x1080",...}')
 
 # Invalid size format (fails at config load)
-cargo run -- airo image.jpg output.jpg --config <(echo '{...,"size":"invalid",...}')
+cargo run -- airify image.jpg output.jpg --config <(echo '{...,"size":"invalid",...}')
 
 # Valid bar with percentage
-cargo run -- airo image.jpg output.jpg --config <(echo '{...,"bar":"10,20,50%,30",...}')
+cargo run -- airify image.jpg output.jpg --config <(echo '{...,"bar":"10,20,50%,30",...}')
 
 # Invalid bar format (fails at config load)
-cargo run -- airo image.jpg output.jpg --config <(echo '{...,"bar":"invalid",...}')
+cargo run -- airify image.jpg output.jpg --config <(echo '{...,"bar":"invalid",...}')
 ```
 
 All validation errors occur before the rendering pipeline starts, preventing invalid configurations from reaching downstream code.
@@ -101,9 +94,9 @@ All validation errors occur before the rendering pipeline starts, preventing inv
 - Config key: `air.areas` — named area specs; repeat `--area name=x,y,width,height` to override them. Coordinates and dimensions accept pixels or percentages
 - Config keys: `air.blur_radius`, `air.noise`, `air.entropy_threshold` (default 40), and `air.feather_width` (default 12)
 - CLI overrides: `--entropy-threshold`, `--blur-radius`, and `--feather-width` override the config for one invocation
-- `air` uses 16-level, distance-1 horizontal and vertical GLCM entropy. Low-entropy areas preserve the source pixels; high-entropy areas receive blur and feathering
+- `airify` uses 16-level, distance-1 horizontal and vertical GLCM entropy. Low-entropy areas preserve the source pixels; high-entropy areas receive blur and feathering
 - Metadata includes the existing palette plus a `glcm` object with `entropy`, `contrast`, `homogeneity`, `dissimilarity`, and `correlation`, and includes `blur_radius`
-- `air` scrim values are recommendations only; `scrim_applied` is false for `air`
+- `airify` scrim values are recommendations only; `scrim_applied` is false for `airify`
 - Optional `--preview` draws centered alternating `x` and 1px-outline circle glyphs in black or white for visual inspection. It uses direct pixel drawing and no font package; the normal Runt task does not enable it
-- Smoke run: `cargo run --release --features wallpaper -- air image.png --size 1920x1080 --output /tmp/wallpaper.png --area top=0,0,100%,30 --area left=0,0,30,100% --entropy-threshold 40 --blur-radius 12 --feather-width 32`
+- Smoke run: `cargo run --release --features wallpaper -- airify image.png --size 1920x1080 --output /tmp/wallpaper.png --area top=0,0,100%,30 --area left=0,0,30,100% --entropy-threshold 40 --blur-radius 12 --feather-width 32`
   → writes `/tmp/wallpaper.png` and sibling `/tmp/wallpaper.json` with GLCM metadata

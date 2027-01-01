@@ -1,5 +1,7 @@
 # Implementation Plan: `prioritize` Command
 
+> **Status: Removed** — The `prioritize` command and the `dotfiles` feature / `regex` dependency have been removed from walrus. This document is retained for historical reference only.
+
 ## Overview
 
 Implement a new CLI command `prioritize` for the walrus project that scans top-level subdirectories, identifies files by naming convention, assigns priorities, and outputs a JSON object grouped by prefix.
