@@ -1,9 +1,8 @@
 //! `air` command: composite named areas into one wallpaper and write metadata.
 
 use crate::commands::helpers::{
-    ContrastOptions, QuantizeResult, TextHue, auto_blur_radius, auto_feather_width,
-    blur_materially_improves, composite_rect, draw_area_preview_at, evaluate_contrast_with_options,
-    kmeans_image_n, resolve_area_rect,
+    ContrastOptions, QuantizeResult, TextHue, auto_blur_radius, auto_feather_width, composite_rect,
+    draw_area_preview_at, evaluate_contrast_with_options, kmeans_image_n, resolve_area_rect,
 };
 use crate::config::{ResolvedAirConfig, TextHueSource};
 use crate::core::dim::{Rect, Resolution};
@@ -176,10 +175,16 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
             Some(radius) => {
                 if rect.width > 1 && rect.height > 1 {
                     let blurred = scale_blur_img_rect_radius(&source, rect, radius, 1.5)?;
-                    processed_crop = Some(blurred);
-                    blur_applied = true;
-                    effective_blur_radius = radius;
-                    blur_reason = "manual";
+                    let after_report =
+                        evaluate_contrast_with_options(&blurred, &contrast_options);
+                    if after_report.is_legible() {
+                        processed_crop = Some(blurred);
+                        blur_applied = true;
+                        effective_blur_radius = radius;
+                        blur_reason = "met_target";
+                    } else {
+                        blur_reason = "blur_insufficient";
+                    }
                 } else {
                     blur_reason = "manual_disabled";
                 }
@@ -195,13 +200,13 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
                         let blurred = scale_blur_img_rect_radius(&source, rect, radius, 1.5)?;
                         let after_report =
                             evaluate_contrast_with_options(&blurred, &contrast_options);
-                        if blur_materially_improves(&before_report, &after_report) {
+                        if after_report.is_legible() {
                             processed_crop = Some(blurred);
                             blur_applied = true;
                             effective_blur_radius = radius;
-                            blur_reason = "texture_improved";
+                            blur_reason = "met_target";
                         } else {
-                            blur_reason = "no_material_improvement";
+                            blur_reason = "blur_insufficient";
                         }
                     }
                 }

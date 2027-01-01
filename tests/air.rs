@@ -376,6 +376,29 @@ fn air_textured_pattern_blurs_when_it_improves_contrast() {
 }
 
 #[test]
+fn air_blur_discarded_when_it_fails_target_contrast() {
+    // A stripe pattern that blur cannot fix: neither black nor white text
+    // reaches 7:1 on the blurred cell means, so the blur must be discarded
+    // and the area must stay pixel-identical to the source.
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let output = tmp.path().join("wallpaper.png");
+    let source = stripe_pattern();
+    source.save(&input).unwrap();
+    let config = resolved(&output, (128, 32), vec!["top=0,0,100%,100%".to_string()]);
+
+    run_air(args(&input), &config).unwrap();
+
+    let wallpaper = image::open(&output).unwrap().to_rgba8();
+    assert_eq!(wallpaper, source);
+    let metadata = read_metadata(&output);
+    let area = &metadata["areas"]["top"];
+    assert!(!area["blur_applied"].as_bool().unwrap());
+    assert_eq!(area["blur_reason"].as_str().unwrap(), "blur_insufficient");
+    assert_eq!(area["blur_radius"].as_u64().unwrap(), 0);
+}
+
+#[test]
 fn air_recommends_hue_preserving_text_at_aaa_contrast() {
     let tmp = TempDir::new().unwrap();
     let input = tmp.path().join("input.png");
