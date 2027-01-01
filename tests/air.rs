@@ -207,7 +207,7 @@ fn area_crop(wallpaper: &RgbaImage, rect: &Value) -> RgbaImage {
 fn assert_metadata_text_works(wallpaper: &RgbaImage, area: &Value) {
     let rect = &area["rect"];
     let text = &area["text"];
-    let color_hex = text["color"].as_str().unwrap();
+    let color_hex = text["foreground"].as_str().unwrap();
     let color = parse_hex_color(color_hex);
     let mode = text["mode"].as_str().unwrap();
     let reason = text["fallback_reason"].as_str();
@@ -245,7 +245,7 @@ fn assert_metadata_text_works(wallpaper: &RgbaImage, area: &Value) {
     );
 
     let scrim = &text["scrim"];
-    let scrim_hex = scrim["color"].as_str().unwrap();
+    let scrim_hex = scrim["background"].as_str().unwrap();
     let scrim_color = parse_hex_color(scrim_hex);
     let alpha = scrim["alpha"].as_f64().unwrap();
     assert_css_alpha(alpha);
@@ -255,7 +255,7 @@ fn assert_metadata_text_works(wallpaper: &RgbaImage, area: &Value) {
     assert!(
         after.pass_rate + 1e-6 >= 0.9,
         "text {} with scrim {scrim_hex}@{alpha} only reached {}",
-        text["color"].as_str().unwrap(),
+        text["foreground"].as_str().unwrap(),
         after.pass_rate
     );
 }
@@ -295,7 +295,8 @@ fn air_writes_wallpaper_and_metadata() {
         area["text"]["fallback_reason"].as_str().unwrap(),
         "low_seed_chroma"
     );
-    assert_eq!(area["text"]["color"].as_str().unwrap(), "#000000");
+    assert_eq!(area["text"]["foreground"].as_str().unwrap(), "#000000");
+    assert!(!area["text"]["should_use_scrim"].as_bool().unwrap());
     assert_eq!(
         area["contrast"]["required_pass_rate"].as_f64().unwrap(),
         0.9
@@ -351,6 +352,7 @@ fn air_uniform_midtone_uses_metadata_without_blur() {
     assert!(!area["blur_applied"].as_bool().unwrap());
     assert_eq!(area["blur_reason"].as_str().unwrap(), "blur_insufficient");
     assert_eq!(area["text"]["mode"].as_str().unwrap(), "fallback_bw");
+    assert!(area["text"]["should_use_scrim"].as_bool().unwrap());
     assert!(area["text"]["scrim"]["alpha"].as_f64().unwrap() > 0.0);
     assert_metadata_text_and_scrims_work(&wallpaper, area);
 }
@@ -486,7 +488,7 @@ fn air_recommends_hue_preserving_text_at_aaa_contrast() {
     assert!(area["text"]["min_contrast"].as_f64().unwrap() >= 7.0);
 
     let seed = walrus::color::hct::parse_color(area["base"].as_str().unwrap()).unwrap();
-    let text = parse_hex_color(area["text"]["color"].as_str().unwrap());
+    let text = parse_hex_color(area["text"]["foreground"].as_str().unwrap());
     let actual = walrus::color::hct::from_rgba(text[0], text[1], text[2], 255);
     let mut drift = (actual.hue() - seed.hue()) % 360.0;
     if drift > 180.0 {
@@ -519,7 +521,7 @@ fn air_falls_back_to_bw_when_same_hue_cannot_reach_target() {
         "same_hue_unattainable"
     );
     assert!(matches!(
-        area["text"]["color"].as_str(),
+        area["text"]["foreground"].as_str(),
         Some("#000000" | "#FFFFFF")
     ));
     assert!(area["text"]["scrim"]["alpha"].as_f64().unwrap() > 0.0);
@@ -555,7 +557,7 @@ fn air_text_config_and_seed_source_are_reflected_in_metadata() {
     assert_eq!(area["text"]["hue_source"].as_str().unwrap(), "primary");
     assert_eq!(area["text"]["mode"].as_str().unwrap(), "same_hue");
     let seed = walrus::color::hct::parse_color(area["primary"].as_str().unwrap()).unwrap();
-    let text = parse_hex_color(area["text"]["color"].as_str().unwrap());
+    let text = parse_hex_color(area["text"]["foreground"].as_str().unwrap());
     let actual = walrus::color::hct::from_rgba(text[0], text[1], text[2], 255);
     let mut drift = (actual.hue() - seed.hue()) % 360.0;
     if drift > 180.0 {

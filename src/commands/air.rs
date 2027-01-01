@@ -317,14 +317,15 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
         object.insert(
             "text".to_string(),
             json!({
-                "color": color_hex(text.color),
+                "foreground": color_hex(text.color),
                 "mode": text.mode.as_str(),
                 "hue_source": resolved.text_hue_source.as_str(),
                 "pass_rate": json_rounded(text.pass_rate, 4),
                 "min_contrast": json_rounded(text.min_contrast, 2),
                 "fallback_reason": text.fallback_reason,
+                "should_use_scrim": !result.report.is_legible(),
                 "scrim": {
-                    "color": color_hex(text.scrim.color),
+                    "background": color_hex(text.scrim.color),
                     "alpha": json_rounded(text.scrim.alpha, 2),
                 },
             }),
