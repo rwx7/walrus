@@ -91,7 +91,6 @@ struct AirAreaResult {
     effective_blur_radius: u32,
     blur_reason: &'static str,
     feather_width: u32,
-    hue_seed: Option<TextHue>,
     report: ContrastReport,
 }
 
@@ -253,7 +252,6 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
             effective_blur_radius,
             blur_reason,
             feather_width,
-            hue_seed,
             report,
         });
 

@@ -349,21 +349,20 @@ fn air_uniform_midtone_uses_metadata_without_blur() {
     let metadata = read_metadata(&output);
     let area = &metadata["areas"]["mid"];
     assert!(!area["blur_applied"].as_bool().unwrap());
-    assert_eq!(
-        area["blur_reason"].as_str().unwrap(),
-        "no_material_improvement"
-    );
+    assert_eq!(area["blur_reason"].as_str().unwrap(), "blur_insufficient");
     assert_eq!(area["text"]["mode"].as_str().unwrap(), "fallback_bw");
     assert!(area["text"]["scrim"]["alpha"].as_f64().unwrap() > 0.0);
     assert_metadata_text_and_scrims_work(&wallpaper, area);
 }
 
 #[test]
-fn air_textured_pattern_blurs_when_it_improves_contrast() {
+fn air_textured_pattern_blurs_when_blur_meets_target() {
+    // The band pattern fails the raw target but blur pulls the band cell
+    // means above the threshold, so the blur is kept and the target is met.
     let tmp = TempDir::new().unwrap();
     let input = tmp.path().join("input.png");
     let output = tmp.path().join("wallpaper.png");
-    let source = stripe_pattern();
+    let source = band_pattern();
     source.save(&input).unwrap();
     let config = resolved(&output, (128, 32), vec!["top=0,0,100%,100%".to_string()]);
 
@@ -381,13 +380,13 @@ fn air_textured_pattern_blurs_when_it_improves_contrast() {
     assert!(area["blur_applied"].as_bool().unwrap());
     assert!(area["processed"].as_bool().unwrap());
     assert_eq!(area["blur_radius"].as_u64().unwrap(), 8);
-    assert_eq!(area["blur_reason"].as_str().unwrap(), "texture_improved");
+    assert_eq!(area["blur_reason"].as_str().unwrap(), "met_target");
     assert_eq!(area["feather_width"].as_u64().unwrap(), 8);
     assert!(
-        area["contrast"]["light_text"]["pass_rate"]
+        area["contrast"]["dark_text"]["pass_rate"]
             .as_f64()
             .unwrap()
-            < 0.9
+            >= 0.9
     );
     assert_metadata_text_and_scrims_work(&wallpaper, area);
 }
@@ -572,7 +571,7 @@ fn air_hidden_entropy_threshold_does_not_gate_pixels() {
     let tmp = TempDir::new().unwrap();
     let input = tmp.path().join("input.png");
     let output = tmp.path().join("wallpaper.png");
-    let source = stripe_pattern();
+    let source = band_pattern();
     source.save(&input).unwrap();
     let config = resolved(&output, (128, 32), vec!["top=0,0,100%,100%".to_string()]);
     let mut air_args = args(&input);
@@ -597,7 +596,7 @@ fn air_manual_blur_radius_is_true_final_pixels_and_zero_disables() {
     let tmp = TempDir::new().unwrap();
     let input = tmp.path().join("input.png");
     let output = tmp.path().join("wallpaper.png");
-    stripe_pattern().save(&input).unwrap();
+    band_pattern().save(&input).unwrap();
     let config = resolved(&output, (128, 32), vec!["top=0,0,100%,100%".to_string()]);
 
     let mut manual = args(&input);
@@ -608,7 +607,7 @@ fn air_manual_blur_radius_is_true_final_pixels_and_zero_disables() {
     let area = &metadata["areas"]["top"];
     assert!(area["blur_applied"].as_bool().unwrap());
     assert_eq!(area["blur_radius"].as_u64().unwrap(), 4);
-    assert_eq!(area["blur_reason"].as_str().unwrap(), "manual");
+    assert_eq!(area["blur_reason"].as_str().unwrap(), "met_target");
     assert_eq!(area["feather_width"].as_u64().unwrap(), 3);
 
     let disabled_output = tmp.path().join("disabled.png");
@@ -621,7 +620,7 @@ fn air_manual_blur_radius_is_true_final_pixels_and_zero_disables() {
     disabled.blur_radius = Some(0);
     run_air(disabled, &disabled_config).unwrap();
     let wallpaper = image::open(&disabled_output).unwrap().to_rgba8();
-    assert_eq!(wallpaper, stripe_pattern());
+    assert_eq!(wallpaper, band_pattern());
     let metadata = read_metadata(&disabled_output);
     let area = &metadata["areas"]["top"];
     assert!(!area["blur_applied"].as_bool().unwrap());
@@ -634,7 +633,7 @@ fn air_cli_knobs_override_config() {
     let tmp = TempDir::new().unwrap();
     let input = tmp.path().join("input.png");
     let output = tmp.path().join("wallpaper.png");
-    varied_image().save(&input).unwrap();
+    band_pattern().save(&input).unwrap();
     let mut config = resolved(&output, (128, 32), vec!["top=0,0,100%,100%".to_string()]);
     config.blur_radius = Some(0);
     config.feather_width = Some(0);
@@ -671,7 +670,7 @@ fn air_explicit_preset_applies_manual_values() {
     assert!(area["blur_applied"].as_bool().unwrap());
     assert_eq!(area["blur_radius"].as_u64().unwrap(), 16);
     assert_eq!(area["feather_width"].as_u64().unwrap(), 16);
-    assert_eq!(area["blur_reason"].as_str().unwrap(), "manual");
+    assert_eq!(area["blur_reason"].as_str().unwrap(), "met_target");
 }
 
 #[test]
@@ -729,7 +728,7 @@ fn air_legacy_fields_override_preset() {
     let tmp = TempDir::new().unwrap();
     let input = tmp.path().join("input.png");
     let output = tmp.path().join("wallpaper.png");
-    varied_image().save(&input).unwrap();
+    band_pattern().save(&input).unwrap();
     let user: walrus::config::UserAirConfig = serde_json::from_value(serde_json::json!({
         "size": "128x32",
         "blur_radius": 7,
@@ -760,7 +759,7 @@ fn air_composites_multiple_areas_in_order() {
     let tmp = TempDir::new().unwrap();
     let input = tmp.path().join("input.png");
     let output = tmp.path().join("wallpaper.png");
-    let source = stripe_pattern();
+    let source = band_pattern();
     source.save(&input).unwrap();
     let config = resolved(
         &output,

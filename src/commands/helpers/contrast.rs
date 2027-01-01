@@ -16,9 +16,11 @@ pub const DEFAULT_TEXT_CONTRAST: f32 = 7.0;
 pub const REQUIRED_PASS_RATE: f32 = 0.90;
 
 /// Minimum pass-rate improvement needed to justify blurring an area.
+#[allow(dead_code)] // retained per spec; superseded in air by the target check
 pub const BLUR_PASS_IMPROVEMENT: f32 = 0.05;
 
 /// Minimum scrim-alpha reduction needed to justify blurring an area.
+#[allow(dead_code)] // retained per spec; superseded in air by the target check
 pub const BLUR_ALPHA_IMPROVEMENT: f32 = 0.05;
 
 /// Maximum automatic blur radius in final output pixels.
@@ -629,6 +631,7 @@ pub fn evaluate_contrast_with_options(
 }
 
 /// True when a simulated blur materially improves the recommended text.
+#[allow(dead_code)] // retained per spec; superseded in air by the target check
 pub fn blur_materially_improves(before: &ContrastReport, after: &ContrastReport) -> bool {
     let pass_improvement = after.text.pass_rate - before.text.pass_rate;
     let alpha_improvement = before.text.scrim.alpha - after.text.scrim.alpha;
