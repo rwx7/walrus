@@ -133,10 +133,10 @@ pixel() {
 air-wallpaper() {
 	# Automatic mode analyzes glyph-scale contrast, blurs only textured areas
 	# that materially improve, and leaves already-legible wallpapers untouched.
-	local IMAGE="${1:-$HOME/Pictures/grayish-tilles-h7n5nk37268i1.jpeg}"
-	local EXE=target/release/walrus
+	local IMAGE="${1:-$HOME/Pictures/sunrise_over_the_hani_rice_terraces_yunnan-1qboicu5qx8i1.png}"
+	# local EXE=target/release/walrus
 	# 2560x1440 wallpaper; left=0,30%,32,40% places a 32px-wide bar from 30% to 70% height
-	$EXE air "$IMAGE" --size 2560x1440 --output ~/tmp/wallpaper.png \
+	walrus air "$IMAGE" --size 2560x1440 --output ~/tmp/wallpaper.png \
 		--area top_left=0,0,20%,32 \
 		--area top_center=30%,0,40%,32 \
 		--area top_right=80%,0,20%,32 \
