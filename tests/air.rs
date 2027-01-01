@@ -7,9 +7,13 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use tempfile::TempDir;
 use walrus::commands::air::{AirArgs, run_air};
-use walrus::commands::helpers::{blend_scrim_in_place, evaluate_contrast, evaluate_text_color};
+use walrus::commands::helpers::{
+    ContrastOptions, auto_blur_radius, blend_scrim_in_place, evaluate_contrast,
+    evaluate_contrast_with_options, evaluate_text_color,
+};
 use walrus::config::{AirPreset, Noise, ResolvedAirConfig, TextHueSource};
-use walrus::core::dim::Resolution;
+use walrus::core::dim::{Rect, Resolution};
+use walrus::core::image::scale_blur_img_rect_radius;
 
 fn preset_map() -> BTreeMap<String, AirPreset> {
     BTreeMap::from([
@@ -104,6 +108,19 @@ fn stripe_pattern() -> RgbaImage {
         for x in 0..128 {
             let value = if (x / 16) % 2 == 0 { 20 } else { 235 };
             img.put_pixel(x, y, Rgba([value, value, value, 255]));
+        }
+    }
+    img
+}
+
+fn band_pattern() -> RgbaImage {
+    // Light background with a 16px mid-gray band whose cell means sit just
+    // below the black-text threshold: the raw crop fails the target, but
+    // blur pulls the band cell means up and the target is met.
+    let mut img = RgbaImage::from_pixel(128, 32, Rgba([235, 235, 235, 255]));
+    for y in 0..32 {
+        for x in 48..64 {
+            img.put_pixel(x, y, Rgba([145, 145, 145, 255]));
         }
     }
     img
@@ -396,6 +413,56 @@ fn air_blur_discarded_when_it_fails_target_contrast() {
     assert!(!area["blur_applied"].as_bool().unwrap());
     assert_eq!(area["blur_reason"].as_str().unwrap(), "blur_insufficient");
     assert_eq!(area["blur_radius"].as_u64().unwrap(), 0);
+}
+
+#[test]
+fn air_metadata_built_from_single_pass_not_final_wallpaper() {
+    // Blur is kept (band cell means pulled above the threshold), then noise
+    // is applied to the composited crop, so final wallpaper pixels differ
+    // from the pure blurred crop. Metadata must come from the single
+    // raw-or-blurred crop report, not a re-crop of the noisy final pixels.
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let output = tmp.path().join("wallpaper.png");
+    let source = band_pattern();
+    source.save(&input).unwrap();
+    let mut config = resolved(&output, (128, 32), vec!["top=0,0,100%,100%".to_string()]);
+    config.noise = Noise {
+        intensity: 0.1,
+        probability: 0.5,
+        seed: 1,
+    };
+
+    run_air(args(&input), &config).unwrap();
+
+    let metadata = read_metadata(&output);
+    let area = &metadata["areas"]["top"];
+    assert!(area["blur_applied"].as_bool().unwrap());
+    assert_eq!(area["blur_reason"].as_str().unwrap(), "met_target");
+    let radius = area["blur_radius"].as_u64().unwrap() as u32;
+    assert_eq!(radius, auto_blur_radius(128, 32));
+
+    // Expected report: the pure blurred crop (noise excluded).
+    let rect = Rect {
+        x: 0,
+        y: 0,
+        width: 128,
+        height: 32,
+    };
+    let blurred = scale_blur_img_rect_radius(&source, rect, radius, 1.5).unwrap();
+    let report = evaluate_contrast_with_options(
+        &blurred,
+        &ContrastOptions {
+            target_contrast: 7.0,
+            hue_seed: None,
+        },
+    );
+    let expected = (report.text.min_contrast as f64 * 100.0).round() / 100.0;
+    let reported = area["text"]["min_contrast"].as_f64().unwrap();
+    assert!(
+        (reported - expected).abs() < 0.01,
+        "metadata min_contrast {reported} should match the single-pass blurred report {expected}"
+    );
 }
 
 #[test]

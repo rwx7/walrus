@@ -1,8 +1,9 @@
 //! `air` command: composite named areas into one wallpaper and write metadata.
 
 use crate::commands::helpers::{
-    ContrastOptions, QuantizeResult, TextHue, auto_blur_radius, auto_feather_width, composite_rect,
-    draw_area_preview_at, evaluate_contrast_with_options, kmeans_image_n, resolve_area_rect,
+    ContrastOptions, ContrastReport, QuantizeResult, TextHue, auto_blur_radius, auto_feather_width,
+    composite_rect, draw_area_preview_at, evaluate_contrast_with_options, kmeans_image_n,
+    resolve_area_rect,
 };
 use crate::config::{ResolvedAirConfig, TextHueSource};
 use crate::core::dim::{Rect, Resolution};
@@ -91,6 +92,7 @@ struct AirAreaResult {
     blur_reason: &'static str,
     feather_width: u32,
     hue_seed: Option<TextHue>,
+    report: ContrastReport,
 }
 
 pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
@@ -167,10 +169,12 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
         let mut blur_applied = false;
         let mut effective_blur_radius = 0_u32;
         let blur_reason;
+        let report;
 
         match manual_blur_radius {
             Some(0) => {
                 blur_reason = "manual_disabled";
+                report = before_report;
             }
             Some(radius) => {
                 if rect.width > 1 && rect.height > 1 {
@@ -182,20 +186,25 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
                         blur_applied = true;
                         effective_blur_radius = radius;
                         blur_reason = "met_target";
+                        report = after_report;
                     } else {
                         blur_reason = "blur_insufficient";
+                        report = before_report;
                     }
                 } else {
                     blur_reason = "manual_disabled";
+                    report = before_report;
                 }
             }
             None => {
                 if before_report.is_legible() {
                     blur_reason = "already_legible";
+                    report = before_report;
                 } else {
                     let radius = auto_blur_radius(rect.width, rect.height);
                     if radius == 0 || rect.width <= 1 || rect.height <= 1 {
                         blur_reason = "no_candidate";
+                        report = before_report;
                     } else {
                         let blurred = scale_blur_img_rect_radius(&source, rect, radius, 1.5)?;
                         let after_report =
@@ -205,8 +214,10 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
                             blur_applied = true;
                             effective_blur_radius = radius;
                             blur_reason = "met_target";
+                            report = after_report;
                         } else {
                             blur_reason = "blur_insufficient";
+                            report = before_report;
                         }
                     }
                 }
@@ -243,6 +254,7 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
             blur_reason,
             feather_width,
             hue_seed,
+            report,
         });
 
         if debug {
@@ -257,21 +269,10 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
         }
     }
 
-    // Evaluate recommendations from the final wallpaper pixels so feathers and
-    // overlapping areas are reflected in the metadata.
+    // Metadata is built from the single raw-or-blurred crop report captured
+    // during the blur decision; no re-evaluation over final wallpaper pixels.
     let mut area_metadata = Map::new();
     for result in &analyzed_areas {
-        let x = result.rect.x as u32;
-        let y = result.rect.y as u32;
-        let final_section =
-            image::imageops::crop_imm(&wallpaper, x, y, result.rect.width, result.rect.height)
-                .to_image();
-        let contrast_options = ContrastOptions {
-            target_contrast: resolved.text_contrast,
-            hue_seed: result.hue_seed.as_ref(),
-        };
-        let final_report = evaluate_contrast_with_options(&final_section, &contrast_options);
-
         let mut object = Map::new();
         object.insert("spec".to_string(), Value::String(result.spec.clone()));
         object.insert(
@@ -314,7 +315,7 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
             Value::String(result.blur_reason.to_string()),
         );
         object.insert("feather_width".to_string(), json!(result.feather_width));
-        let text = final_report.text;
+        let text = result.report.text;
         object.insert(
             "text".to_string(),
             json!({
@@ -335,11 +336,11 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
             json!({
                 "light_text": {
                     "color": "#000000",
-                    "alpha": json_rounded(final_report.light_text.scrim_alpha, 2),
+                    "alpha": json_rounded(result.report.light_text.scrim_alpha, 2),
                 },
                 "dark_text": {
                     "color": "#ffffff",
-                    "alpha": json_rounded(final_report.dark_text.scrim_alpha, 2),
+                    "alpha": json_rounded(result.report.dark_text.scrim_alpha, 2),
                 },
             }),
         );
@@ -347,16 +348,16 @@ pub fn run_air(args: AirArgs, resolved: &ResolvedAirConfig) -> Result<()> {
         object.insert(
             "contrast".to_string(),
             json!({
-                "target": json_rounded(final_report.target_contrast, 2),
-                "required_pass_rate": json_rounded(final_report.required_pass_rate, 2),
-                "glyph_scale": final_report.glyph_scale,
+                "target": json_rounded(result.report.target_contrast, 2),
+                "required_pass_rate": json_rounded(result.report.required_pass_rate, 2),
+                "glyph_scale": result.report.glyph_scale,
                 "light_text": {
-                    "pass_rate": json_rounded(final_report.light_text.pass_rate, 4),
-                    "scrim_alpha": json_rounded(final_report.light_text.scrim_alpha, 2),
+                    "pass_rate": json_rounded(result.report.light_text.pass_rate, 4),
+                    "scrim_alpha": json_rounded(result.report.light_text.scrim_alpha, 2),
                 },
                 "dark_text": {
-                    "pass_rate": json_rounded(final_report.dark_text.pass_rate, 4),
-                    "scrim_alpha": json_rounded(final_report.dark_text.scrim_alpha, 2),
+                    "pass_rate": json_rounded(result.report.dark_text.pass_rate, 4),
+                    "scrim_alpha": json_rounded(result.report.dark_text.scrim_alpha, 2),
                 },
             }),
         );
