@@ -1,8 +1,99 @@
 use crate::core::dim::Rect;
 use image::{GenericImageView, Rgba, RgbaImage};
 
-const GLYPH_SIZE: i64 = 7;
+/// Extra pixels between adjacent preview glyphs.
 const GLYPH_SPACING: i64 = 1;
+
+// Embedded bitmap font (BDF) — no fontdue, no `$DOTFILES` runtime file.
+const FONT_BDF: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/assets/fonts/envypn7x15.bdf"
+));
+
+struct Glyph {
+    width: u32,
+    bitmap: Vec<u8>, // `font.height` rows; each row = ceil(width/8) bytes, MSB-first
+}
+
+struct BitmapFont {
+    glyphs: [Option<Glyph>; 256],
+    height: u32,
+}
+
+impl BitmapFont {
+    fn from_bdf(data: &[u8]) -> Self {
+        let mut glyphs = std::array::from_fn(|_| None);
+        let mut height = 0u32;
+        let lines: Vec<&[u8]> = data.split(|b| *b == b'\n').collect();
+        let mut i = 0;
+        while i < lines.len() {
+            if !lines[i].starts_with(b"STARTCHAR") {
+                i += 1;
+                continue;
+            }
+            let mut encoding: Option<u32> = None;
+            let mut bbx: Option<(u32, u32)> = None;
+            let mut bitmap: Vec<u8> = Vec::new();
+            let mut in_bitmap = false;
+            i += 1;
+            while i < lines.len() {
+                let l = lines[i];
+                if l.starts_with(b"ENCODING") {
+                    encoding = l
+                        .split(|b| *b == b' ')
+                        .nth(1)
+                        .and_then(|v| std::str::from_utf8(v).ok())
+                        .and_then(|v| v.parse::<u32>().ok());
+                } else if l.starts_with(b"BBX") {
+                    let mut parts = l.split(|b| *b == b' ');
+                    parts.next(); // BBX
+                    let w = parts
+                        .next()
+                        .and_then(|v| std::str::from_utf8(v).ok())
+                        .and_then(|v| v.parse::<u32>().ok())
+                        .unwrap_or(0);
+                    let h = parts
+                        .next()
+                        .and_then(|v| std::str::from_utf8(v).ok())
+                        .and_then(|v| v.parse::<u32>().ok())
+                        .unwrap_or(0);
+                    // xoffset/yoffset are parsed but unused: every glyph shares one baseline.
+                    let _ = parts.next();
+                    let _ = parts.next();
+                    bbx = Some((w, h));
+                    if height == 0 {
+                        height = h;
+                    }
+                } else if l.starts_with(b"BITMAP") {
+                    in_bitmap = true;
+                    bitmap = Vec::new();
+                } else if l.starts_with(b"ENDCHAR") {
+                    if let Some(enc) = encoding {
+                        if enc < 256 {
+                            if let Some((w, _h)) = bbx {
+                                glyphs[enc as usize] = Some(Glyph { width: w, bitmap });
+                            }
+                        }
+                    }
+                    break;
+                } else if in_bitmap {
+                    if let Some(Ok(row)) = std::str::from_utf8(l)
+                        .ok()
+                        .map(|v| u8::from_str_radix(v.trim(), 16))
+                    {
+                        bitmap.push(row);
+                    }
+                }
+                i += 1;
+            }
+        }
+        BitmapFont { glyphs, height }
+    }
+
+    fn glyph(&self, c: char) -> Option<&Glyph> {
+        self.glyphs[c as usize].as_ref()
+    }
+}
 
 fn put_pixel(img: &mut RgbaImage, x: i64, y: i64, color: Rgba<u8>) {
     if x < 0 || y < 0 || x >= img.width() as i64 || y >= img.height() as i64 {
@@ -11,51 +102,14 @@ fn put_pixel(img: &mut RgbaImage, x: i64, y: i64, color: Rgba<u8>) {
     img.put_pixel(x as u32, y as u32, color);
 }
 
-fn draw_x(img: &mut RgbaImage, left: i64, top: i64, color: Rgba<u8>) {
-    for offset in 0..GLYPH_SIZE {
-        put_pixel(img, left + offset, top + offset, color);
-        put_pixel(img, left + GLYPH_SIZE - 1 - offset, top + offset, color);
-    }
-}
-
-fn draw_circle(img: &mut RgbaImage, left: i64, top: i64, color: Rgba<u8>) {
-    let center_x = left + GLYPH_SIZE / 2;
-    let center_y = top + GLYPH_SIZE / 2;
-    let mut x = GLYPH_SIZE / 2;
-    let mut y = 0;
-    let mut error = 0;
-
-    while x >= y {
-        let points = [
-            (x, y),
-            (y, x),
-            (-y, x),
-            (-x, y),
-            (-x, -y),
-            (-y, -x),
-            (y, -x),
-            (x, -y),
-        ];
-        for (dx, dy) in points {
-            put_pixel(img, center_x + dx, center_y + dy, color);
+fn draw_glyph(img: &mut RgbaImage, left: i64, top: i64, glyph: &Glyph, color: Rgba<u8>) {
+    for (row, &byte) in glyph.bitmap.iter().enumerate() {
+        let y = top + row as i64;
+        for bit in 0..glyph.width as i64 {
+            if byte & (0x80u8 >> bit) != 0 {
+                put_pixel(img, left + bit, y, color);
+            }
         }
-        y += 1;
-        if error <= 0 {
-            error += 2 * y + 1;
-        }
-        if error > 0 {
-            x -= 1;
-            error -= 2 * x + 1;
-        }
-    }
-}
-
-fn linear_channel(value: u8) -> f32 {
-    let value = value as f32 / 255.0;
-    if value <= 0.04045 {
-        value / 12.92
-    } else {
-        ((value + 0.055) / 1.055).powf(2.4)
     }
 }
 
@@ -71,21 +125,43 @@ pub fn draw_area_preview_at(img: &mut RgbaImage, name: &str, rect: Rect) {
         Rgba([0, 0, 0, 255])
     };
 
-    let character_count = name.chars().count() as i64;
+    let chars: Vec<char> = name.chars().collect();
+    let character_count = chars.len();
     if character_count == 0 {
         return;
     }
-    let total_width = character_count * GLYPH_SIZE + (character_count - 1) * GLYPH_SPACING;
-    let start_x = rect.x as i64 + (rect.width as i64 - total_width) / 2;
-    let start_y = rect.y as i64 + (rect.height as i64 - GLYPH_SIZE) / 2;
+    let font = BitmapFont::from_bdf(FONT_BDF);
 
-    for (index, _) in name.chars().enumerate() {
-        let left = start_x + index as i64 * (GLYPH_SIZE + GLYPH_SPACING);
-        if index % 2 == 0 {
-            draw_x(img, left, start_y, color);
+    let mut total_width = 0i64;
+    for c in &chars {
+        if let Some(g) = font.glyph(*c) {
+            total_width += g.width as i64;
         } else {
-            draw_circle(img, left, start_y, color);
+            total_width += font.height as i64;
         }
+    }
+    total_width += (character_count as i64 - 1) * GLYPH_SPACING;
+
+    let start_x = rect.x as i64 + (rect.width as i64 - total_width) / 2;
+    let top_y = rect.y as i64 + (rect.height as i64 - font.height as i64) / 2;
+
+    let mut x = start_x;
+    for c in chars {
+        if let Some(glyph) = font.glyph(c) {
+            draw_glyph(img, x, top_y, glyph, color);
+            x += glyph.width as i64 + GLYPH_SPACING;
+        } else {
+            x += font.height as i64 + GLYPH_SPACING;
+        }
+    }
+}
+
+fn linear_channel(value: u8) -> f32 {
+    let value = value as f32 / 255.0;
+    if value <= 0.04045 {
+        value / 12.92
+    } else {
+        ((value + 0.055) / 1.055).powf(2.4)
     }
 }
 
