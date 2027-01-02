@@ -90,7 +90,14 @@ Per area:
   command-line options; explicit CLI options override preset values. Legacy
   object presets with `blur_radius`/`feather_width` are accepted for
   compatibility, with `entropy_threshold` ignored.
-- `--blur-radius` overrides automatic blur (`0` disables blur).
+- Areas use keyed specs: `name=NAME,x=...,y=...,w=...,h=...` with no spaces;
+  unknown, duplicate, or missing keys are rejected.
+- `--blur-mode` selects the blur strategy: `auto` (default, discard failed
+  automatic blur), `fallback` (automatic steps first, then keep
+  `--blur-radius`), `force` (skip automatic steps and keep `--blur-radius`
+  everywhere), or `best_effort` (keep the best failed automatic candidate).
+  `--blur-radius` is rejected by `auto`/`best_effort` and required by
+  `fallback`/`force`; `0` disables blur in `force`.
 - `--feather-width` overrides automatic feather (default is 2x the blur radius
   when blur is applied; the feather fades outward beyond the area and is
   clipped at screen edges).

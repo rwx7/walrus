@@ -44,16 +44,21 @@ mod tests {
         assert_eq!(config.air.default_preset, "low");
         assert_eq!(
             config.air.presets["low"],
-            vec!["--blur-radius 0", "--feather-width 0"]
+            vec!["--blur-mode force", "--blur-radius 0", "--feather-width 0"]
         );
         assert_eq!(
             config.air.presets["medium"],
-            vec!["--blur-radius 8", "--feather-width 8"]
+            vec!["--blur-mode force", "--blur-radius 8", "--feather-width 8"]
         );
         assert_eq!(
             config.air.presets["high"],
-            vec!["--blur-radius 16", "--feather-width 16"]
+            vec![
+                "--blur-mode force",
+                "--blur-radius 16",
+                "--feather-width 16"
+            ]
         );
+        assert!(config.air.blur_mode.is_none());
         assert!(config.air.blur_radius.is_none());
         assert!(config.air.entropy_threshold.is_none());
         assert!(config.air.feather_width.is_none());

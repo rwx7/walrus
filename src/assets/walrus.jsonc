@@ -100,9 +100,9 @@
     // --preset. Explicit CLI options override the selected preset.
     "default_preset": "low",
     "presets": {
-      "low": ["--blur-radius 0", "--feather-width 0"],
-      "medium": ["--blur-radius 8", "--feather-width 8"],
-      "high": ["--blur-radius 16", "--feather-width 16"]
+      "low": ["--blur-mode force", "--blur-radius 0", "--feather-width 0"],
+      "medium": ["--blur-mode force", "--blur-radius 8", "--feather-width 8"],
+      "high": ["--blur-mode force", "--blur-radius 16", "--feather-width 16"]
     },
     "noise": { "intensity": 0.0, "probability": 1.0, "seed": 0 },
     // WCAG contrast target for small bar text (7.0 = AAA normal text)

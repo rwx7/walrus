@@ -645,26 +645,42 @@ writes a sidecar `.json` with per-area metadata.
 - Automatic mode evaluates glyph-scale contrast per area at a configurable
   target (`air.text_contrast`, default `7.0` for small Waybar text). Areas whose
   recommended text is already legible keep their pixels untouched.
+- Areas use a keyed spec with no spaces:
+  `--area name=top,x=0,y=0,w=100%,h=32`. The required keys are `name`, `x`,
+  `y`, `w`, and `h`; geometry values are pixels or percentages. Unknown,
+  duplicate, or missing keys are errors.
+- `--blur-mode` selects the blur strategy:
+  - `auto` (default): try automatic blur steps; keep the first candidate that
+    meets the contrast target, or discard blur if none does. Rejects
+    `--blur-radius`.
+  - `fallback`: try automatic steps first; if none meets the target, apply and
+    keep `--blur-radius`. Requires a radius greater than 0.
+  - `force`: skip automatic steps and always apply and keep `--blur-radius`,
+    even for legible areas or when contrast still fails. Requires
+    `--blur-radius` (`0` disables blur).
+  - `best_effort`: try automatic steps; if none meets the target, keep the best
+    failed automatic candidate. Rejects `--blur-radius`.
 - Each area gets a `text` recommendation. `air.text_hue_source` (`base` by
   default, or `primary`/`secondary`/`tertiary`) selects the palette role whose
   hue is preserved while tone is solved to meet the target. If no same-hue
   color reaches the required 90% pass rate, `text.mode` becomes `fallback_bw`
   with `#000000`/`#FFFFFF` and a `fallback_reason`.
-- Blur is applied only when a bar-scaled candidate materially improves the
-  recommended text's pass rate or required scrim alpha. Radius is in final
-  output pixels.
+- Radius is in final output pixels; automatic steps scale with area thickness
+  and cap at 24px. `--feather-width` defaults to `2 × blur_radius` and fades
+  outward beyond the area, clipped at screen edges.
 - Scrims are never baked into the wallpaper (`scrim_applied: false`).
   `text.scrim` is solved for the recommended text color. Metadata also retains
   both fixed polarities: `scrim.light_text` (dark scrim) and `scrim.dark_text`
   (light scrim). Alpha values are CSS-ready and rounded up to two decimals.
 - `--preset` selects a named preset from `air.presets`. Each preset is an
   array of `airify` CLI option strings, for example
-  `["--text-contrast 12.0", "--blur-radius 32"]`, parsed like command-line
-  options. Explicit command-line options override preset values.
+  `["--text-contrast 12.0", "--blur-mode fallback", "--blur-radius 32"]`,
+  parsed like command-line options. Explicit command-line options override
+  preset values.
 - `--gen-theme` accepts `no`, a centered percentage such as `80%` (which uses
-  `10%,10%,80%,80%`), or an explicit `x,y,w,h` area for the Material theme
-  sidecar. `--blur-radius` and `--feather-width` override individual values.
-  The legacy `--entropy-threshold` flag is accepted as a deprecated no-op.
+  `x=10%,y=10%,w=80%,h=80%`), or explicit keyed dimensions
+  `x=...,y=...,w=...,h=...` (no spaces) for the Material theme sidecar. The legacy `--entropy-threshold` flag is accepted as a deprecated
+  no-op.
 
 See `docs/superpowers/specs/2027-01-01-air-hue-text-design.md` for the
 hue-preserving text algorithm and metadata schema, and

@@ -2,17 +2,17 @@
 
 #![cfg(feature = "wallpaper")]
 
+use clap::CommandFactory;
 use image::{Rgba, RgbaImage};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use tempfile::TempDir;
-use clap::CommandFactory;
 use walrus::commands::airify::{AirifyArgs, TextColorArg, run_airify};
 use walrus::commands::helpers::{
     ContrastOptions, TextColor, auto_blur_steps, blend_scrim_in_place, evaluate_contrast,
     evaluate_contrast_with_options, evaluate_text_color,
 };
-use walrus::config::{AirPreset, Noise, ResolvedAirConfig, TextHueSource};
+use walrus::config::{AirPreset, BlurMode, Noise, ResolvedAirConfig, TextHueSource};
 use walrus::core::dim::{Rect, Resolution};
 use walrus::core::image::scale_blur_img_rect_radius;
 
@@ -21,6 +21,7 @@ fn preset_map() -> BTreeMap<String, AirPreset> {
         (
             "low".to_string(),
             vec![
+                "--blur-mode force".to_string(),
                 "--blur-radius 0".to_string(),
                 "--feather-width 0".to_string(),
             ],
@@ -28,6 +29,7 @@ fn preset_map() -> BTreeMap<String, AirPreset> {
         (
             "medium".to_string(),
             vec![
+                "--blur-mode force".to_string(),
                 "--blur-radius 8".to_string(),
                 "--feather-width 8".to_string(),
             ],
@@ -35,6 +37,7 @@ fn preset_map() -> BTreeMap<String, AirPreset> {
         (
             "high".to_string(),
             vec![
+                "--blur-mode force".to_string(),
                 "--blur-radius 16".to_string(),
                 "--feather-width 16".to_string(),
             ],
@@ -50,6 +53,7 @@ fn resolved(output: &std::path::Path, size: (u32, u32), areas: Vec<String>) -> R
         },
         output: output.to_string_lossy().into_owned(),
         areas,
+        blur_mode: None,
         blur_radius: None,
         noise: Noise {
             intensity: 0.0,
@@ -78,10 +82,10 @@ fn args(input: &std::path::Path) -> AirifyArgs {
         material_variant: None,
         material_mode: None,
         entropy_threshold: None,
+        blur_mode: None,
         blur_radius: None,
         feather_width: None,
         preset: None,
-        blur_keep_insufficient: false,
         text_color: None,
         text_contrast: None,
         preview: false,
@@ -279,7 +283,11 @@ fn air_writes_wallpaper_and_metadata() {
     let output = tmp.path().join("wallpaper.png");
     let source = RgbaImage::from_pixel(32, 32, Rgba([210, 210, 210, 255]));
     source.save(&input).unwrap();
-    let config = resolved(&output, (32, 32), vec!["top=0,0,100%,100%".to_string()]);
+    let config = resolved(
+        &output,
+        (32, 32),
+        vec!["name=top,x=0,y=0,w=100%,h=100%".to_string()],
+    );
 
     run_airify(args(&input), &config).unwrap();
 
@@ -324,7 +332,11 @@ fn air_leaves_legible_sky_untouched() {
     let output = tmp.path().join("wallpaper.png");
     let source = sky_gradient();
     source.save(&input).unwrap();
-    let config = resolved(&output, (128, 32), vec!["sky=0,0,100%,100%".to_string()]);
+    let config = resolved(
+        &output,
+        (128, 32),
+        vec!["name=sky,x=0,y=0,w=100%,h=100%".to_string()],
+    );
 
     run_airify(args(&input), &config).unwrap();
 
@@ -348,7 +360,11 @@ fn air_uniform_midtone_uses_metadata_without_blur() {
     let output = tmp.path().join("wallpaper.png");
     let source = RgbaImage::from_pixel(128, 32, Rgba([128, 128, 128, 255]));
     source.save(&input).unwrap();
-    let config = resolved(&output, (128, 32), vec!["mid=0,0,100%,100%".to_string()]);
+    let config = resolved(
+        &output,
+        (128, 32),
+        vec!["name=mid,x=0,y=0,w=100%,h=100%".to_string()],
+    );
 
     run_airify(args(&input), &config).unwrap();
 
@@ -373,7 +389,11 @@ fn air_textured_pattern_blurs_when_blur_meets_target() {
     let output = tmp.path().join("wallpaper.png");
     let source = band_pattern();
     source.save(&input).unwrap();
-    let config = resolved(&output, (128, 32), vec!["top=0,0,100%,100%".to_string()]);
+    let config = resolved(
+        &output,
+        (128, 32),
+        vec!["name=top,x=0,y=0,w=100%,h=100%".to_string()],
+    );
 
     run_airify(args(&input), &config).unwrap();
 
@@ -391,12 +411,7 @@ fn air_textured_pattern_blurs_when_blur_meets_target() {
     assert_eq!(area["blur_radius"].as_u64().unwrap(), 2);
     assert_eq!(area["blur_reason"].as_str().unwrap(), "met_target");
     assert_eq!(area["feather_width"].as_u64().unwrap(), 4);
-    assert!(
-        area["contrast"]["dark_text"]["pass_rate"]
-            .as_f64()
-            .unwrap()
-            >= 0.9
-    );
+    assert!(area["contrast"]["dark_text"]["pass_rate"].as_f64().unwrap() >= 0.9);
     assert_metadata_text_and_scrims_work(&wallpaper, area);
 }
 
@@ -410,7 +425,11 @@ fn air_blur_discarded_when_it_fails_target_contrast() {
     let output = tmp.path().join("wallpaper.png");
     let source = stripe_pattern();
     source.save(&input).unwrap();
-    let config = resolved(&output, (128, 32), vec!["top=0,0,100%,100%".to_string()]);
+    let config = resolved(
+        &output,
+        (128, 32),
+        vec!["name=top,x=0,y=0,w=100%,h=100%".to_string()],
+    );
 
     run_airify(args(&input), &config).unwrap();
 
@@ -424,15 +443,19 @@ fn air_blur_discarded_when_it_fails_target_contrast() {
 }
 
 #[test]
-fn air_blur_keep_insufficient_keeps_best_partial_blur() {
+fn air_best_effort_mode_keeps_best_partial_blur() {
     let tmp = TempDir::new().unwrap();
     let input = tmp.path().join("input.png");
     let output = tmp.path().join("wallpaper.png");
     let source = stripe_pattern();
     source.save(&input).unwrap();
-    let config = resolved(&output, (128, 32), vec!["top=0,0,100%,100%".to_string()]);
+    let config = resolved(
+        &output,
+        (128, 32),
+        vec!["name=top,x=0,y=0,w=100%,h=100%".to_string()],
+    );
     let mut air_args = args(&input);
-    air_args.blur_keep_insufficient = true;
+    air_args.blur_mode = Some(BlurMode::BestEffort);
 
     run_airify(air_args, &config).unwrap();
 
@@ -447,10 +470,121 @@ fn air_blur_keep_insufficient_keeps_best_partial_blur() {
     let metadata = read_metadata(&output);
     let area = &metadata["areas"]["top"];
     assert!(area["blur_applied"].as_bool().unwrap());
-    assert_eq!(area["blur_reason"].as_str().unwrap(), "blur_insufficient");
+    assert_eq!(area["blur_mode"].as_str().unwrap(), "best_effort");
+    assert_eq!(area["blur_reason"].as_str().unwrap(), "best_effort");
     assert!(area["blur_radius"].as_u64().unwrap() > 0);
     assert!(area["text"]["should_use_scrim"].as_bool().unwrap());
     assert!(area["text"]["scrim"]["alpha"].as_f64().unwrap() > 0.0);
+}
+
+#[test]
+fn air_fallback_mode_uses_fixed_radius_only_after_auto_fails() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let output = tmp.path().join("wallpaper.png");
+    let source = stripe_pattern();
+    source.save(&input).unwrap();
+    let config = resolved(
+        &output,
+        (128, 32),
+        vec!["name=top,x=0,y=0,w=100%,h=100%".to_string()],
+    );
+    let mut air_args = args(&input);
+    air_args.blur_mode = Some(BlurMode::Fallback);
+    air_args.blur_radius = Some(6);
+
+    run_airify(air_args, &config).unwrap();
+
+    let wallpaper = image::open(&output).unwrap().to_rgba8();
+    assert!(
+        wallpaper
+            .pixels()
+            .zip(source.pixels())
+            .any(|(left, right)| left != right),
+        "fallback radius should be applied and kept"
+    );
+    let metadata = read_metadata(&output);
+    let area = &metadata["areas"]["top"];
+    assert_eq!(area["blur_mode"].as_str().unwrap(), "fallback");
+    assert_eq!(area["blur_reason"].as_str().unwrap(), "fallback_radius");
+    assert_eq!(area["blur_radius"].as_u64().unwrap(), 6);
+    assert_eq!(area["feather_width"].as_u64().unwrap(), 12);
+    assert!(area["blur_applied"].as_bool().unwrap());
+}
+
+#[test]
+fn air_fallback_mode_keeps_meeting_auto_candidate_over_fallback() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let output = tmp.path().join("wallpaper.png");
+    band_pattern().save(&input).unwrap();
+    let config = resolved(
+        &output,
+        (128, 32),
+        vec!["name=top,x=0,y=0,w=100%,h=100%".to_string()],
+    );
+    let mut air_args = args(&input);
+    air_args.blur_mode = Some(BlurMode::Fallback);
+    air_args.blur_radius = Some(12);
+
+    run_airify(air_args, &config).unwrap();
+
+    let metadata = read_metadata(&output);
+    let area = &metadata["areas"]["top"];
+    assert_eq!(area["blur_reason"].as_str().unwrap(), "met_target");
+    assert_eq!(area["blur_radius"].as_u64().unwrap(), 2);
+    assert_eq!(area["feather_width"].as_u64().unwrap(), 4);
+}
+
+#[test]
+fn air_fallback_mode_leaves_already_legible_area_untouched() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let output = tmp.path().join("wallpaper.png");
+    let source = sky_gradient();
+    source.save(&input).unwrap();
+    let config = resolved(
+        &output,
+        (128, 32),
+        vec!["name=sky,x=0,y=0,w=100%,h=100%".to_string()],
+    );
+    let mut air_args = args(&input);
+    air_args.blur_mode = Some(BlurMode::Fallback);
+    air_args.blur_radius = Some(8);
+
+    run_airify(air_args, &config).unwrap();
+
+    let wallpaper = image::open(&output).unwrap().to_rgba8();
+    assert_eq!(wallpaper, source);
+    let metadata = read_metadata(&output);
+    let area = &metadata["areas"]["sky"];
+    assert!(!area["blur_applied"].as_bool().unwrap());
+    assert_eq!(area["blur_reason"].as_str().unwrap(), "already_legible");
+    assert_eq!(area["blur_radius"].as_u64().unwrap(), 0);
+}
+
+#[test]
+fn air_blur_mode_rejects_invalid_radius_combinations() {
+    let tmp = TempDir::new().unwrap();
+    let output = tmp.path().join("wallpaper.png");
+    let config = resolved(&output, (32, 32), Vec::new());
+    let cases = [
+        (BlurMode::Auto, Some(4), "--blur-radius requires"),
+        (BlurMode::BestEffort, Some(4), "--blur-radius requires"),
+        (BlurMode::Fallback, None, "fallback requires"),
+        (BlurMode::Fallback, Some(0), "fallback requires"),
+        (BlurMode::Force, None, "force requires"),
+    ];
+    for (mode, radius, expected) in cases {
+        let mut air_args = args(std::path::Path::new("input.png"));
+        air_args.blur_mode = Some(mode);
+        air_args.blur_radius = radius;
+        let err = run_airify(air_args, &config).unwrap_err().to_string();
+        assert!(
+            err.contains(expected),
+            "mode {mode:?} radius {radius:?}: unexpected error {err:?}"
+        );
+    }
 }
 
 #[test]
@@ -460,7 +594,11 @@ fn air_text_color_black_white_skips_tonal_text() {
     let output = tmp.path().join("wallpaper.png");
     let source = RgbaImage::from_pixel(128, 32, Rgba([205, 222, 240, 255]));
     source.save(&input).unwrap();
-    let config = resolved(&output, (128, 32), vec!["sky=0,0,100%,100%".to_string()]);
+    let config = resolved(
+        &output,
+        (128, 32),
+        vec!["name=sky,x=0,y=0,w=100%,h=100%".to_string()],
+    );
     let mut air_args = args(&input);
     air_args.text_color = Some(TextColorArg::BlackWhite);
 
@@ -487,16 +625,26 @@ fn air_new_flags_parse_from_cli() {
     let cli = <PreviewCli as clap::Parser>::try_parse_from([
         "walrus",
         "input.png",
-        "--blur-keep-insufficient",
+        "--blur-mode",
+        "best_effort",
         "--text-color",
         "black_white",
         "--text-contrast",
         "4.5",
     ])
     .unwrap();
-    assert!(cli.air.blur_keep_insufficient);
+    assert_eq!(cli.air.blur_mode, Some(BlurMode::BestEffort));
     assert_eq!(cli.air.text_color, Some(TextColorArg::BlackWhite));
     assert_eq!(cli.air.text_contrast, Some(4.5));
+    assert!(
+        <PreviewCli as clap::Parser>::try_parse_from([
+            "walrus",
+            "input.png",
+            "--blur-keep-insufficient",
+        ])
+        .is_err(),
+        "removed --blur-keep-insufficient flag must not parse"
+    );
 }
 
 #[test]
@@ -510,8 +658,18 @@ fn air_cli_groups_options_and_documents_wcag_contrast() {
     assert!(help.contains("Diagnostics:"));
     assert!(help.contains("--text-color <TEXT_COLOR>"));
     assert!(help.contains("--text-contrast <WCAG_RATIO>"));
+    assert!(help.contains("--blur-mode <BLUR_MODE>"));
+    assert!(help.contains("automatic blur steps; discard blur if the contrast target is not met"));
+    assert!(help.contains(
+        "automatic steps first; if none meets the target, apply --blur-radius and keep it"
+    ));
+    assert!(help.contains("skip automatic steps; always apply and keep --blur-radius"));
+    assert!(help.contains(
+        "automatic steps first; if none meets the target, keep the best failed candidate"
+    ));
     assert!(help.contains("WCAG"));
     assert!(!help.contains("--scrim-text"));
+    assert!(!help.contains("--blur-keep-insufficient"));
 }
 
 #[test]
@@ -521,7 +679,11 @@ fn air_text_contrast_cli_overrides_config() {
     let output = tmp.path().join("wallpaper.png");
     let source = RgbaImage::from_pixel(128, 32, Rgba([205, 222, 240, 255]));
     source.save(&input).unwrap();
-    let config = resolved(&output, (128, 32), vec!["sky=0,0,100%,100%".to_string()]);
+    let config = resolved(
+        &output,
+        (128, 32),
+        vec!["name=sky,x=0,y=0,w=100%,h=100%".to_string()],
+    );
     assert_eq!(config.text_contrast, 7.0);
     let mut air_args = args(&input);
     air_args.text_contrast = Some(4.5);
@@ -545,7 +707,11 @@ fn air_text_contrast_rejects_invalid_wcag_ratio() {
     RgbaImage::from_pixel(32, 32, Rgba([205, 222, 240, 255]))
         .save(&input)
         .unwrap();
-    let config = resolved(&output, (32, 32), vec!["top=0,0,100%,100%".to_string()]);
+    let config = resolved(
+        &output,
+        (32, 32),
+        vec!["name=top,x=0,y=0,w=100%,h=100%".to_string()],
+    );
     let mut air_args = args(&input);
     air_args.text_contrast = Some(22.0);
     let err = run_airify(air_args, &config).unwrap_err();
@@ -572,7 +738,11 @@ fn air_metadata_built_from_single_pass_not_final_wallpaper() {
     let output = tmp.path().join("wallpaper.png");
     let source = band_pattern();
     source.save(&input).unwrap();
-    let mut config = resolved(&output, (128, 32), vec!["top=0,0,100%,100%".to_string()]);
+    let mut config = resolved(
+        &output,
+        (128, 32),
+        vec!["name=top,x=0,y=0,w=100%,h=100%".to_string()],
+    );
     config.noise = Noise {
         intensity: 0.1,
         probability: 0.5,
@@ -619,7 +789,11 @@ fn air_recommends_hue_preserving_text_at_aaa_contrast() {
     let output = tmp.path().join("wallpaper.png");
     let source = RgbaImage::from_pixel(128, 32, Rgba([205, 222, 240, 255]));
     source.save(&input).unwrap();
-    let config = resolved(&output, (128, 32), vec!["sky=0,0,100%,100%".to_string()]);
+    let config = resolved(
+        &output,
+        (128, 32),
+        vec!["name=sky,x=0,y=0,w=100%,h=100%".to_string()],
+    );
 
     run_airify(args(&input), &config).unwrap();
 
@@ -654,7 +828,11 @@ fn air_falls_back_to_bw_when_same_hue_cannot_reach_target() {
     let output = tmp.path().join("wallpaper.png");
     let source = RgbaImage::from_pixel(128, 32, Rgba([110, 140, 170, 255]));
     source.save(&input).unwrap();
-    let config = resolved(&output, (128, 32), vec!["mid=0,0,100%,100%".to_string()]);
+    let config = resolved(
+        &output,
+        (128, 32),
+        vec!["name=mid,x=0,y=0,w=100%,h=100%".to_string()],
+    );
 
     run_airify(args(&input), &config).unwrap();
 
@@ -691,7 +869,11 @@ fn air_text_config_and_seed_source_are_reflected_in_metadata() {
         }
     }
     source.save(&input).unwrap();
-    let mut config = resolved(&output, (128, 32), vec!["sky=0,0,100%,100%".to_string()]);
+    let mut config = resolved(
+        &output,
+        (128, 32),
+        vec!["name=sky,x=0,y=0,w=100%,h=100%".to_string()],
+    );
     config.text_contrast = 4.5;
     config.text_hue_source = TextHueSource::Primary;
 
@@ -721,7 +903,11 @@ fn air_hidden_entropy_threshold_does_not_gate_pixels() {
     let output = tmp.path().join("wallpaper.png");
     let source = band_pattern();
     source.save(&input).unwrap();
-    let config = resolved(&output, (128, 32), vec!["top=0,0,100%,100%".to_string()]);
+    let config = resolved(
+        &output,
+        (128, 32),
+        vec!["name=top,x=0,y=0,w=100%,h=100%".to_string()],
+    );
     let mut air_args = args(&input);
     air_args.entropy_threshold = Some(1000.0);
 
@@ -740,31 +926,38 @@ fn air_hidden_entropy_threshold_does_not_gate_pixels() {
 }
 
 #[test]
-fn air_manual_blur_radius_is_true_final_pixels_and_zero_disables() {
+fn air_force_blur_radius_is_true_final_pixels_and_zero_disables() {
     let tmp = TempDir::new().unwrap();
     let input = tmp.path().join("input.png");
     let output = tmp.path().join("wallpaper.png");
     band_pattern().save(&input).unwrap();
-    let config = resolved(&output, (128, 32), vec!["top=0,0,100%,100%".to_string()]);
+    let config = resolved(
+        &output,
+        (128, 32),
+        vec!["name=top,x=0,y=0,w=100%,h=100%".to_string()],
+    );
 
     let mut manual = args(&input);
+    manual.blur_mode = Some(BlurMode::Force);
     manual.blur_radius = Some(4);
     manual.feather_width = Some(3);
     run_airify(manual, &config).unwrap();
     let metadata = read_metadata(&output);
     let area = &metadata["areas"]["top"];
     assert!(area["blur_applied"].as_bool().unwrap());
+    assert_eq!(area["blur_mode"].as_str().unwrap(), "force");
     assert_eq!(area["blur_radius"].as_u64().unwrap(), 4);
-    assert_eq!(area["blur_reason"].as_str().unwrap(), "met_target");
+    assert_eq!(area["blur_reason"].as_str().unwrap(), "forced");
     assert_eq!(area["feather_width"].as_u64().unwrap(), 3);
 
     let disabled_output = tmp.path().join("disabled.png");
     let disabled_config = resolved(
         &disabled_output,
         (128, 32),
-        vec!["top=0,0,100%,100%".to_string()],
+        vec!["name=top,x=0,y=0,w=100%,h=100%".to_string()],
     );
     let mut disabled = args(&input);
+    disabled.blur_mode = Some(BlurMode::Force);
     disabled.blur_radius = Some(0);
     run_airify(disabled, &disabled_config).unwrap();
     let wallpaper = image::open(&disabled_output).unwrap().to_rgba8();
@@ -782,7 +975,12 @@ fn air_cli_knobs_override_config() {
     let input = tmp.path().join("input.png");
     let output = tmp.path().join("wallpaper.png");
     band_pattern().save(&input).unwrap();
-    let mut config = resolved(&output, (128, 32), vec!["top=0,0,100%,100%".to_string()]);
+    let mut config = resolved(
+        &output,
+        (128, 32),
+        vec!["name=top,x=0,y=0,w=100%,h=100%".to_string()],
+    );
+    config.blur_mode = Some(BlurMode::Force);
     config.blur_radius = Some(0);
     config.feather_width = Some(0);
     let mut air_args = args(&input);
@@ -805,7 +1003,11 @@ fn air_explicit_preset_applies_manual_values() {
     let input = tmp.path().join("input.png");
     let output = tmp.path().join("wallpaper.png");
     sky_gradient().save(&input).unwrap();
-    let mut config = resolved(&output, (128, 32), vec!["top=0,0,100%,100%".to_string()]);
+    let mut config = resolved(
+        &output,
+        (128, 32),
+        vec!["name=top,x=0,y=0,w=100%,h=100%".to_string()],
+    );
     clear_legacy_overrides(&mut config);
     let mut air_args = args(&input);
     air_args.preset = Some("high".to_string());
@@ -818,7 +1020,7 @@ fn air_explicit_preset_applies_manual_values() {
     assert!(area["blur_applied"].as_bool().unwrap());
     assert_eq!(area["blur_radius"].as_u64().unwrap(), 16);
     assert_eq!(area["feather_width"].as_u64().unwrap(), 16);
-    assert_eq!(area["blur_reason"].as_str().unwrap(), "met_target");
+    assert_eq!(area["blur_reason"].as_str().unwrap(), "forced");
 }
 
 #[test]
@@ -828,7 +1030,11 @@ fn air_explicit_low_preset_disables_automatic_blur() {
     let output = tmp.path().join("wallpaper.png");
     let source = stripe_pattern();
     source.save(&input).unwrap();
-    let config = resolved(&output, (128, 32), vec!["top=0,0,100%,100%".to_string()]);
+    let config = resolved(
+        &output,
+        (128, 32),
+        vec!["name=top,x=0,y=0,w=100%,h=100%".to_string()],
+    );
     let mut air_args = args(&input);
     air_args.preset = Some("low".to_string());
 
@@ -849,7 +1055,11 @@ fn air_automatic_preset_is_recorded_as_auto() {
     let input = tmp.path().join("input.png");
     let output = tmp.path().join("wallpaper.png");
     varied_image().save(&input).unwrap();
-    let mut config = resolved(&output, (128, 32), vec!["top=0,0,100%,100%".to_string()]);
+    let mut config = resolved(
+        &output,
+        (128, 32),
+        vec!["name=top,x=0,y=0,w=100%,h=100%".to_string()],
+    );
     clear_legacy_overrides(&mut config);
 
     run_airify(args(&input), &config).unwrap();
@@ -864,7 +1074,11 @@ fn air_unknown_preset_returns_error() {
     let input = tmp.path().join("input.png");
     let output = tmp.path().join("wallpaper.png");
     varied_image().save(&input).unwrap();
-    let config = resolved(&output, (128, 32), vec!["top=0,0,100%,100%".to_string()]);
+    let config = resolved(
+        &output,
+        (128, 32),
+        vec!["name=top,x=0,y=0,w=100%,h=100%".to_string()],
+    );
     let mut air_args = args(&input);
     air_args.preset = Some("missing".to_string());
 
@@ -879,19 +1093,22 @@ fn air_preset_overrides_config_defaults() {
     band_pattern().save(&input).unwrap();
     let user: walrus::config::UserAirConfig = serde_json::from_value(serde_json::json!({
         "size": "128x32",
+        "blur_mode": "force",
         "blur_radius": 7,
         "feather_width": 9,
         "text_contrast": 5.0
     }))
     .unwrap();
     let mut config = user.resolve().unwrap();
+    assert_eq!(config.blur_mode, Some(BlurMode::Force));
     assert_eq!(config.blur_radius, Some(7));
     assert_eq!(config.feather_width, Some(9));
     config.output = output.to_string_lossy().into_owned();
-    config.areas = vec!["top=0,0,100%,100%".to_string()];
+    config.areas = vec!["name=top,x=0,y=0,w=100%,h=100%".to_string()];
     config.presets.insert(
         "high".to_string(),
         vec![
+            "--blur-mode force".to_string(),
             "--blur-radius 16".to_string(),
             "--feather-width 16".to_string(),
             "--text-contrast 4.5".to_string(),
@@ -922,8 +1139,8 @@ fn air_composites_multiple_areas_in_order() {
         &output,
         (128, 32),
         vec![
-            "first=0,0,128,32".to_string(),
-            "second=0,0,16,16".to_string(),
+            "name=first,x=0,y=0,w=128,h=32".to_string(),
+            "name=second,x=0,y=0,w=16,h=16".to_string(),
         ],
     );
 
@@ -956,9 +1173,14 @@ fn air_blur_feathers_outward_beyond_area() {
     let output = tmp.path().join("wallpaper.png");
     let source = varied_image();
     source.save(&input).unwrap();
-    let mut config = resolved(&output, (128, 32), vec!["mid=32,8,64,16".to_string()]);
+    let mut config = resolved(
+        &output,
+        (128, 32),
+        vec!["name=mid,x=32,y=8,w=64,h=16".to_string()],
+    );
     config.text_contrast = 1.0;
     let mut air_args = args(&input);
+    air_args.blur_mode = Some(BlurMode::Force);
     air_args.blur_radius = Some(4);
 
     run_airify(air_args, &config).unwrap();
@@ -983,9 +1205,11 @@ fn air_blur_feathers_outward_beyond_area() {
         "blur did not feather beyond the area rectangle"
     );
     // Far outside the 8px feather halo remains untouched.
-    assert!(changed.iter().all(|&(x, y)| {
-        (24..104).contains(&x) && (0..32).contains(&y)
-    }));
+    assert!(
+        changed
+            .iter()
+            .all(|&(x, y)| { (24..104).contains(&x) && (0..32).contains(&y) })
+    );
 }
 
 #[test]
@@ -998,9 +1222,9 @@ fn air_preset_supports_all_cli_options_and_cli_overrides() {
     config.presets.insert(
         "custom".to_string(),
         vec![
-            "--area top=0,0,100%,100%".to_string(),
+            "--area name=top,x=0,y=0,w=100%,h=100%".to_string(),
+            "--blur-mode force".to_string(),
             "--blur-radius 4".to_string(),
-            "--blur-keep-insufficient".to_string(),
             "--text-contrast 4.5".to_string(),
             "--text-color black_white".to_string(),
             "--gen-theme no".to_string(),
@@ -1014,6 +1238,7 @@ fn air_preset_supports_all_cli_options_and_cli_overrides() {
     let metadata = read_metadata(&output);
     let area = &metadata["areas"]["top"];
     assert_eq!(area["preset"].as_str().unwrap(), "custom");
+    assert_eq!(area["blur_mode"].as_str().unwrap(), "force");
     assert_eq!(area["blur_radius"].as_u64().unwrap(), 4);
     assert_eq!(area["contrast"]["target"].as_f64().unwrap(), 4.5);
     assert_eq!(area["text"]["prefer"].as_str().unwrap(), "black_white");
@@ -1033,6 +1258,7 @@ fn air_preset_supports_all_cli_options_and_cli_overrides() {
 
     let metadata = read_metadata(&output_cli);
     let area = &metadata["areas"]["top"];
+    assert_eq!(area["blur_mode"].as_str().unwrap(), "force");
     assert_eq!(area["blur_radius"].as_u64().unwrap(), 2);
     assert_eq!(area["contrast"]["target"].as_f64().unwrap(), 3.0);
     assert_eq!(area["text"]["prefer"].as_str().unwrap(), "tonal");
@@ -1045,14 +1271,20 @@ fn air_invalid_preset_tokens_are_reported() {
     let input = tmp.path().join("input.png");
     let output = tmp.path().join("wallpaper.png");
     sky_gradient().save(&input).unwrap();
-    let mut config = resolved(&output, (128, 32), vec!["top=0,0,100%,100%".to_string()]);
+    let mut config = resolved(
+        &output,
+        (128, 32),
+        vec!["name=top,x=0,y=0,w=100%,h=100%".to_string()],
+    );
     config
         .presets
         .insert("bad".to_string(), vec!["--not-an-option".to_string()]);
     let mut air_args = args(&input);
     air_args.preset = Some("bad".to_string());
 
-    let err = run_airify(air_args.clone(), &config).unwrap_err().to_string();
+    let err = run_airify(air_args.clone(), &config)
+        .unwrap_err()
+        .to_string();
     assert!(err.contains("Invalid air preset 'bad'"), "{err}");
 
     config
@@ -1096,7 +1328,7 @@ fn air_gen_theme_accepts_no_center_percent_and_explicit_area() {
         let config = resolved(
             &output,
             (128, 32),
-            vec!["top=0,0,100%,100%".to_string()],
+            vec!["name=top,x=0,y=0,w=100%,h=100%".to_string()],
         );
         let mut air_args = args(&input);
         air_args.gen_theme = Some(spec.to_string());
@@ -1113,12 +1345,20 @@ fn air_gen_theme_accepts_no_center_percent_and_explicit_area() {
     let centered = read_metadata(&output_pct)["material_theme"].clone();
     assert!(centered.is_object());
 
-    let (result, output_explicit) = run_with_spec("explicit", "10%,10%,80%,80%");
+    let (result, output_explicit) = run_with_spec("explicit", "x=10%,y=10%,w=80%,h=80%");
     result.unwrap();
     let explicit = read_metadata(&output_explicit)["material_theme"].clone();
     assert_eq!(centered, explicit);
 
-    for invalid in ["0%", "101%", "bad"] {
+    for invalid in [
+        "0%",
+        "101%",
+        "bad",
+        "10%,10%,80%,80%",
+        "x=10%,y=10%,w=80%",
+        "x=10%, y=10%,w=80%,h=80%",
+        "name=top,x=10%,y=10%,w=80%,h=80%",
+    ] {
         let (result, _) = run_with_spec("invalid", invalid);
         assert!(result.is_err(), "expected {invalid:?} to fail");
     }
@@ -1135,12 +1375,12 @@ fn air_preview_draws_centered_glyphs() {
     let plain_config = resolved(
         &plain_output,
         (32, 32),
-        vec!["top=0,0,100%,100%".to_string()],
+        vec!["name=top,x=0,y=0,w=100%,h=100%".to_string()],
     );
     let preview_config = resolved(
         &preview_output,
         (32, 32),
-        vec!["top=0,0,100%,100%".to_string()],
+        vec!["name=top,x=0,y=0,w=100%,h=100%".to_string()],
     );
 
     run_airify(args(&input), &plain_config).unwrap();
@@ -1169,7 +1409,9 @@ fn air_preview_draws_centered_glyphs() {
     // The gray input is light enough to prefer white text, so visibly lighter
     // text pixels appear in the preview.
     assert!(
-        changed.iter().any(|(x, y)| preview.get_pixel(*x, *y)[0] > 150)
+        changed
+            .iter()
+            .any(|(x, y)| preview.get_pixel(*x, *y)[0] > 150)
     );
     // The run is centered horizontally in the rect, not flush to an edge.
     let min_x = changed.iter().map(|(x, _)| *x).min().unwrap();
@@ -1179,7 +1421,10 @@ fn air_preview_draws_centered_glyphs() {
         (center - 16.0).abs() < 4.0,
         "text center {center} not near rect center 16"
     );
-    assert!(min_x > 0 && max_x < 31, "text span {min_x}..{max_x} touches an edge");
+    assert!(
+        min_x > 0 && max_x < 31,
+        "text span {min_x}..{max_x} touches an edge"
+    );
     // Bitmap font is 7px wide per glyph; "top" (3 glyphs + 2 spaces) spans
     // 3*7 + 2 = 23px, centered in the 32px rect => roughly x=4..27.
     assert!(
@@ -1199,12 +1444,12 @@ fn air_preview_uses_recommended_text_foreground_color() {
     let plain_config = resolved(
         &plain_output,
         (128, 32),
-        vec!["sky=0,0,100%,100%".to_string()],
+        vec!["name=sky,x=0,y=0,w=100%,h=100%".to_string()],
     );
     let preview_config = resolved(
         &preview_output,
         (128, 32),
-        vec!["sky=0,0,100%,100%".to_string()],
+        vec!["name=sky,x=0,y=0,w=100%,h=100%".to_string()],
     );
 
     run_airify(args(&input), &plain_config).unwrap();
@@ -1245,7 +1490,11 @@ fn air_preview_tiny_area_does_not_panic() {
     RgbaImage::from_pixel(1, 1, Rgba([100, 100, 100, 255]))
         .save(&input)
         .unwrap();
-    let config = resolved(&output, (1, 1), vec!["top=0,0,100%,100%".to_string()]);
+    let config = resolved(
+        &output,
+        (1, 1),
+        vec!["name=top,x=0,y=0,w=100%,h=100%".to_string()],
+    );
     let mut preview_args = args(&input);
     preview_args.preview = true;
 
@@ -1282,7 +1531,11 @@ fn air_tiny_image_does_not_panic() {
     RgbaImage::from_pixel(1, 1, Rgba([100, 100, 100, 255]))
         .save(&input)
         .unwrap();
-    let config = resolved(&output, (1, 1), vec!["top=0,0,100%,100%".to_string()]);
+    let config = resolved(
+        &output,
+        (1, 1),
+        vec!["name=top,x=0,y=0,w=100%,h=100%".to_string()],
+    );
 
     run_airify(args(&input), &config).unwrap();
 
@@ -1320,10 +1573,10 @@ fn air_realistic_2560x1440_under_500ms() {
         &output,
         (2560, 1440),
         vec![
-            "top_left=0,0,20%,32".to_string(),
-            "top_center=30%,0,40%,32".to_string(),
-            "top_right=80%,0,20%,32".to_string(),
-            "left=0,30%,32,40%".to_string(),
+            "name=top_left,x=0,y=0,w=20%,h=32".to_string(),
+            "name=top_center,x=30%,y=0,w=40%,h=32".to_string(),
+            "name=top_right,x=80%,y=0,w=20%,h=32".to_string(),
+            "name=left,x=0,y=30%,w=32,h=40%".to_string(),
         ],
     );
     let start = std::time::Instant::now();

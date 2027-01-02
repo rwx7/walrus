@@ -1,18 +1,18 @@
 //! `airify` command: composite named areas into one wallpaper, write metadata,
 //! and emit a Material Design theme sidecar for WM customization.
 
-use crate::commands::gen_material::{generate_theme, Mode};
+use crate::commands::gen_material::{Mode, generate_theme};
 use crate::commands::helpers::{
     ContrastOptions, ContrastReport, QuantizeResult, TextColor, TextHue, auto_blur_steps,
     auto_feather_width, composite_blurred_rect, draw_area_preview_at,
-    evaluate_contrast_with_options, kmeans_image_n, resolve_area_rect,
+    evaluate_contrast_with_options, kmeans_image_n, parse_dimension_spec, resolve_area_rect,
 };
-use crate::config::{AirPreset, ResolvedAirConfig, TextHueSource, UserAirConfig};
+use crate::config::{AirPreset, BlurMode, ResolvedAirConfig, TextHueSource, UserAirConfig};
 use crate::core::dim::{Rect, Resolution};
 use crate::core::image::{self as core_image, noise_in_place, scale_blur_img_rect_radius_region};
 use anyhow::{Context, Result, anyhow};
 use clap::Args;
-use image::{imageops::crop_imm, ImageFormat, RgbaImage};
+use image::{ImageFormat, RgbaImage, imageops::crop_imm};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -75,11 +75,25 @@ pub struct AirifyArgs {
     #[arg(long, help_heading = "Wallpaper options")]
     pub size: Option<String>,
 
-    /// Named area spec: name=x,y,width,height (repeatable)
-    #[arg(long, help_heading = "Wallpaper options")]
+    /// Named area keyed spec (repeatable, no spaces): name=NAME,x=...,y=...,w=...,h=...
+    #[arg(
+        long,
+        help_heading = "Wallpaper options",
+        long_help = "Named area spec (repeatable): name=NAME,x=X,y=Y,w=W,h=H\n\nGeometry values are pixels or percentages (for example name=left,x=0,y=30%,w=32,h=40%). Spaces are not allowed."
+    )]
     pub area: Vec<String>,
 
-    /// Manual blur radius in final output pixels (0 disables blur)
+    /// Blur strategy (auto, fallback, force, best_effort)
+    #[arg(
+        long,
+        value_enum,
+        value_name = "BLUR_MODE",
+        help_heading = "Blur options",
+        long_help = "Blur strategy:\n  auto         automatic blur steps; discard blur if the contrast target is not met\n  fallback     automatic steps first; if none meets the target, apply --blur-radius and keep it\n  force        skip automatic steps; always apply and keep --blur-radius\n  best_effort  automatic steps first; if none meets the target, keep the best failed candidate"
+    )]
+    pub blur_mode: Option<BlurMode>,
+
+    /// Manual blur radius in output pixels for --blur-mode fallback/force (0 disables in force)
     #[arg(long, help_heading = "Blur options")]
     pub blur_radius: Option<u32>,
 
@@ -90,10 +104,6 @@ pub struct AirifyArgs {
     /// Named preset from config (explicit CLI options override its values)
     #[arg(long, help_heading = "Wallpaper options")]
     pub preset: Option<String>,
-
-    /// Keep the best blur attempt even when it still fails the contrast target
-    #[arg(long, help_heading = "Blur options")]
-    pub blur_keep_insufficient: bool,
 
     /// Recommended foreground color strategy (default: tonal; or black_white)
     #[arg(long, value_enum, help_heading = "Text options")]
@@ -108,9 +118,13 @@ pub struct AirifyArgs {
     )]
     pub text_contrast: Option<f32>,
 
-    /// Generate a Material Design theme: `no`, centered `<percent>%`, or
-    /// explicit `x,y,w,h` area
-    #[arg(long, help_heading = "Material theme options")]
+    /// Generate a Material Design theme: `no`, centered `<percent>%`, or keyed
+    /// `x=...,y=...,w=...,h=...` dimensions
+    #[arg(
+        long,
+        help_heading = "Material theme options",
+        long_help = "Generate a Material Design theme from an area: `no`, a centered `<percent>%` such as `80%`, or keyed dimensions `x=...,y=...,w=...,h=...` (for example `x=10%,y=10%,w=80%,h=80%`). Spaces are not allowed."
+    )]
     pub gen_theme: Option<String>,
 
     /// Material Design scheme variant (default: tonal_spot; also vibrant,
@@ -144,13 +158,15 @@ impl AirifyArgs {
         if self.area.is_empty() {
             self.area = fallback.area.clone();
         }
+        if self.blur_mode.is_none() {
+            self.blur_mode = fallback.blur_mode;
+        }
         if self.blur_radius.is_none() {
             self.blur_radius = fallback.blur_radius;
         }
         if self.feather_width.is_none() {
             self.feather_width = fallback.feather_width;
         }
-        self.blur_keep_insufficient |= fallback.blur_keep_insufficient;
         if self.text_color.is_none() {
             self.text_color = fallback.text_color;
         }
@@ -193,10 +209,7 @@ fn split_preset_tokens(name: &str, entries: &[String]) -> Result<Vec<String>> {
                         quote = None;
                     } else if ch == '\\' && q == '"' {
                         let Some(next) = chars.next() else {
-                            return Err(anyhow!(
-                                "Unfinished escape in air preset '{}'",
-                                name
-                            ));
+                            return Err(anyhow!("Unfinished escape in air preset '{}'", name));
                         };
                         current.push(next);
                     } else {
@@ -214,10 +227,7 @@ fn split_preset_tokens(name: &str, entries: &[String]) -> Result<Vec<String>> {
                         in_token = true;
                     } else if ch == '\\' {
                         let Some(next) = chars.next() else {
-                            return Err(anyhow!(
-                                "Unfinished escape in air preset '{}'",
-                                name
-                            ));
+                            return Err(anyhow!("Unfinished escape in air preset '{}'", name));
                         };
                         current.push(next);
                         in_token = true;
@@ -283,6 +293,33 @@ pub fn prepare_air_config(air: &mut UserAirConfig, args: &AirifyArgs) -> Result<
     Ok(())
 }
 
+fn validate_blur_mode(mode: BlurMode, radius: Option<u32>) -> Result<()> {
+    match mode {
+        BlurMode::Auto | BlurMode::BestEffort => {
+            if radius.is_some() {
+                return Err(anyhow!(
+                    "--blur-radius requires --blur-mode fallback or force (got {})",
+                    mode.as_str()
+                ));
+            }
+        }
+        BlurMode::Fallback => match radius {
+            Some(0) | None => {
+                return Err(anyhow!(
+                    "--blur-mode fallback requires --blur-radius greater than 0"
+                ));
+            }
+            Some(_) => {}
+        },
+        BlurMode::Force => {
+            if radius.is_none() {
+                return Err(anyhow!("--blur-mode force requires --blur-radius"));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn resolve_gen_theme_rect(source: &RgbaImage, spec: &str) -> Result<Option<Rect>> {
     let spec = spec.trim();
     if spec.eq_ignore_ascii_case("no") {
@@ -290,13 +327,21 @@ fn resolve_gen_theme_rect(source: &RgbaImage, spec: &str) -> Result<Option<Rect>
     }
     if spec.is_empty() {
         return Err(anyhow!(
-            "Invalid --gen-theme value: expected 'no', '<percent>%', or 'x,y,w,h'"
+            "Invalid --gen-theme value: expected 'no', '<percent>%', or 'x=...,y=...,w=...,h=...'"
         ));
     }
-    let area_spec = if !spec.contains(',') {
+    let area_spec = if spec.contains('=') {
+        parse_dimension_spec(spec).map_err(|err| {
+            anyhow!(
+                "Invalid --gen-theme area '{}' (expected 'no', '<percent>%', or 'x=...,y=...,w=...,h=...'): {}",
+                spec,
+                err
+            )
+        })?
+    } else {
         let Some(percent_str) = spec.strip_suffix('%') else {
             return Err(anyhow!(
-                "Invalid --gen-theme area '{}' (expected 'no', '<percent>%', or 'x,y,w,h')",
+                "Invalid --gen-theme area '{}' (expected 'no', '<percent>%', or 'x=...,y=...,w=...,h=...')",
                 spec
             ));
         };
@@ -312,16 +357,15 @@ fn resolve_gen_theme_rect(source: &RgbaImage, spec: &str) -> Result<Option<Rect>
         }
         let offset = (100.0 - percent) / 2.0;
         format!("{offset}%,{offset}%,{percent}%,{percent}%")
-    } else {
-        spec.to_string()
     };
-    let rect = Rect::from_percentage_str(&area_spec, source.width(), source.height())
-        .ok_or_else(|| {
+    let rect = Rect::from_percentage_str(&area_spec, source.width(), source.height()).ok_or_else(
+        || {
             anyhow!(
-                "Invalid --gen-theme area '{}' (expected 'no', '<percent>%', or 'x,y,w,h')",
+                "Invalid --gen-theme area '{}' (expected 'no', '<percent>%', or 'x=...,y=...,w=...,h=...')",
                 spec
             )
-        })?;
+        },
+    )?;
     let x = rect.x.max(0);
     let y = rect.y.max(0);
     if rect.width == 0
@@ -400,13 +444,11 @@ fn blur_candidate(
     feather: u32,
     contrast_options: &ContrastOptions,
 ) -> Result<BlurCandidate> {
-    let (image, blur_rect) =
-        scale_blur_img_rect_radius_region(source, rect, radius, 1.5, feather)?;
+    let (image, blur_rect) = scale_blur_img_rect_radius_region(source, rect, radius, 1.5, feather)?;
     let offset_x = (rect.x - blur_rect.x) as u32;
     let offset_y = (rect.y - blur_rect.y) as u32;
     let evaluation_crop =
-        image::imageops::crop_imm(&image, offset_x, offset_y, rect.width, rect.height)
-            .to_image();
+        image::imageops::crop_imm(&image, offset_x, offset_y, rect.width, rect.height).to_image();
     let report = evaluate_contrast_with_options(&evaluation_crop, contrast_options);
     Ok(BlurCandidate {
         radius,
@@ -463,6 +505,13 @@ pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> 
         None => resolved.text_contrast,
     };
     let text_color = effective.text_color.unwrap_or(TextColorArg::Tonal);
+    let blur_mode = effective
+        .blur_mode
+        .or(resolved.blur_mode)
+        .unwrap_or_default();
+    let blur_radius = effective.blur_radius.or(resolved.blur_radius);
+    validate_blur_mode(blur_mode, blur_radius)?;
+    let manual_feather_width = effective.feather_width.or(resolved.feather_width);
 
     let resize_start = Instant::now();
     let source = core_image::resize_img_fill_fast(&args.input, size.width, size.height)
@@ -473,8 +522,6 @@ pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> 
     let mut wallpaper = source.clone();
 
     let explicit_preset_name = args.preset.as_deref();
-    let manual_blur_radius = effective.blur_radius.or(resolved.blur_radius);
-    let manual_feather_width = effective.feather_width.or(resolved.feather_width);
 
     // Legacy flag remains accepted for old scripts but no longer gates pixels.
     let _ = effective.entropy_threshold;
@@ -512,41 +559,31 @@ pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> 
         let blur_reason;
         let report;
 
-        match manual_blur_radius {
-            Some(0) => {
-                blur_reason = "manual_disabled";
-                report = before_report;
-            }
-            Some(radius) => {
-                if rect.width > 1 && rect.height > 1 {
-                    let feather = manual_feather_width.unwrap_or_else(|| {
-                        auto_feather_width(rect.width, rect.height, radius)
-                    });
-                    let candidate =
-                        blur_candidate(&source, rect, radius, feather, &contrast_options)?;
-                    let after_report = candidate.report;
-                    if after_report.is_legible() {
-                        applied_candidate = Some(candidate);
-                        blur_applied = true;
-                        effective_blur_radius = radius;
-                        blur_reason = "met_target";
-                        report = after_report;
-                    } else if effective.blur_keep_insufficient {
-                        applied_candidate = Some(candidate);
-                        blur_applied = true;
-                        effective_blur_radius = radius;
-                        blur_reason = "blur_insufficient";
-                        report = after_report;
-                    } else {
-                        blur_reason = "blur_insufficient";
-                        report = before_report;
-                    }
-                } else {
+        let make_candidate = |radius: u32| -> Result<BlurCandidate> {
+            let feather = manual_feather_width
+                .unwrap_or_else(|| auto_feather_width(rect.width, rect.height, radius));
+            blur_candidate(&source, rect, radius, feather, &contrast_options)
+        };
+
+        match blur_mode {
+            BlurMode::Force => {
+                let radius = blur_radius.expect("validated force blur radius");
+                if radius == 0 {
                     blur_reason = "manual_disabled";
                     report = before_report;
+                } else if rect.width <= 1 || rect.height <= 1 {
+                    blur_reason = "no_candidate";
+                    report = before_report;
+                } else {
+                    let candidate = make_candidate(radius)?;
+                    effective_blur_radius = radius;
+                    report = candidate.report;
+                    applied_candidate = Some(candidate);
+                    blur_applied = true;
+                    blur_reason = "forced";
                 }
             }
-            None => {
+            BlurMode::Auto | BlurMode::BestEffort | BlurMode::Fallback => {
                 if before_report.is_legible() {
                     blur_reason = "already_legible";
                     report = before_report;
@@ -560,27 +597,17 @@ pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> 
                         report = before_report;
                     } else {
                         let mut met: Option<BlurCandidate> = None;
-                        let mut best_insufficient: Option<BlurCandidate> = None;
+                        let mut best_effort: Option<BlurCandidate> = None;
                         for radius in steps {
-                            let feather = manual_feather_width.unwrap_or_else(|| {
-                                auto_feather_width(rect.width, rect.height, radius)
-                            });
-                            let candidate = blur_candidate(
-                                &source,
-                                rect,
-                                radius,
-                                feather,
-                                &contrast_options,
-                            )?;
-                            let after_report = candidate.report;
-                            if after_report.is_legible() {
+                            let candidate = make_candidate(radius)?;
+                            if candidate.report.is_legible() {
                                 met = Some(candidate);
                                 break;
                             }
-                            if effective.blur_keep_insufficient {
-                                let replace = match &best_insufficient {
+                            if blur_mode == BlurMode::BestEffort {
+                                let replace = match &best_effort {
                                     Some(best) => insufficient_candidate_is_better(
-                                        &after_report,
+                                        &candidate.report,
                                         radius,
                                         &best.report,
                                         best.radius,
@@ -588,7 +615,7 @@ pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> 
                                     None => true,
                                 };
                                 if replace {
-                                    best_insufficient = Some(candidate);
+                                    best_effort = Some(candidate);
                                 }
                             }
                         }
@@ -598,12 +625,25 @@ pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> 
                             applied_candidate = Some(candidate);
                             blur_applied = true;
                             blur_reason = "met_target";
-                        } else if let Some(candidate) = best_insufficient {
-                            effective_blur_radius = candidate.radius;
+                        } else if blur_mode == BlurMode::BestEffort {
+                            if let Some(candidate) = best_effort {
+                                effective_blur_radius = candidate.radius;
+                                report = candidate.report;
+                                applied_candidate = Some(candidate);
+                                blur_applied = true;
+                                blur_reason = "best_effort";
+                            } else {
+                                blur_reason = "blur_insufficient";
+                                report = before_report;
+                            }
+                        } else if blur_mode == BlurMode::Fallback {
+                            let radius = blur_radius.expect("validated fallback blur radius");
+                            let candidate = make_candidate(radius)?;
+                            effective_blur_radius = radius;
                             report = candidate.report;
                             applied_candidate = Some(candidate);
                             blur_applied = true;
-                            blur_reason = "blur_insufficient";
+                            blur_reason = "fallback_radius";
                         } else {
                             blur_reason = "blur_insufficient";
                             report = before_report;
@@ -687,6 +727,10 @@ pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> 
         object.insert(
             "preset".to_string(),
             Value::String(explicit_preset_name.unwrap_or("auto").to_string()),
+        );
+        object.insert(
+            "blur_mode".to_string(),
+            Value::String(blur_mode.as_str().to_string()),
         );
         object.insert("blur_applied".to_string(), Value::Bool(result.blur_applied));
         object.insert("processed".to_string(), Value::Bool(result.blur_applied));
@@ -828,6 +872,7 @@ pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> 
         "input": args.input,
         "size": format!("{}x{}", size.width, size.height),
         "output": output,
+        "blur_mode": blur_mode.as_str(),
         "areas": Value::Object(area_metadata),
         "material_theme": material_theme,
     });

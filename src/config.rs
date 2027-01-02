@@ -743,6 +743,35 @@ fn default_air_text_contrast() -> f32 {
     7.0
 }
 
+#[derive(clap::ValueEnum, Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BlurMode {
+    /// Automatic blur steps; discard blur if the contrast target is not met
+    #[default]
+    #[value(name = "auto")]
+    Auto,
+    /// Automatic steps first; if none meets the target, apply --blur-radius and keep it
+    #[value(name = "fallback")]
+    Fallback,
+    /// Skip automatic steps; always apply and keep --blur-radius
+    #[value(name = "force")]
+    Force,
+    /// Automatic steps first; if none meets the target, keep the best failed candidate
+    #[value(name = "best_effort", alias = "best-effort")]
+    BestEffort,
+}
+
+impl BlurMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Fallback => "fallback",
+            Self::Force => "force",
+            Self::BestEffort => "best_effort",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum TextHueSource {
@@ -777,6 +806,7 @@ fn default_air_presets() -> BTreeMap<String, AirPreset> {
         (
             "low".to_string(),
             vec![
+                "--blur-mode force".to_string(),
                 "--blur-radius 0".to_string(),
                 "--feather-width 0".to_string(),
             ],
@@ -784,6 +814,7 @@ fn default_air_presets() -> BTreeMap<String, AirPreset> {
         (
             "medium".to_string(),
             vec![
+                "--blur-mode force".to_string(),
                 "--blur-radius 8".to_string(),
                 "--feather-width 8".to_string(),
             ],
@@ -791,6 +822,7 @@ fn default_air_presets() -> BTreeMap<String, AirPreset> {
         (
             "high".to_string(),
             vec![
+                "--blur-mode force".to_string(),
                 "--blur-radius 16".to_string(),
                 "--feather-width 16".to_string(),
             ],
@@ -830,6 +862,7 @@ where
                 } => {
                     let mut tokens = Vec::new();
                     if let Some(radius) = blur_radius {
+                        tokens.push("--blur-mode force".to_string());
                         tokens.push(format!("--blur-radius {radius}"));
                     }
                     if let Some(width) = feather_width {
@@ -851,6 +884,8 @@ pub struct UserAirConfig {
     pub output: String,
     #[serde(default)]
     pub areas: Vec<String>,
+    #[serde(default)]
+    pub blur_mode: Option<BlurMode>,
     #[serde(default)]
     pub blur_radius: Option<u32>,
     #[serde(default = "default_air_noise")]
@@ -878,6 +913,7 @@ impl Default for UserAirConfig {
             size: None,
             output: default_air_output(),
             areas: Vec::new(),
+            blur_mode: None,
             blur_radius: None,
             noise: default_air_noise(),
             entropy_threshold: None,
@@ -895,6 +931,7 @@ pub struct ResolvedAirConfig {
     pub size: dim::Resolution,
     pub output: String,
     pub areas: Vec<String>,
+    pub blur_mode: Option<BlurMode>,
     pub blur_radius: Option<u32>,
     pub noise: Noise,
     pub feather_width: Option<u32>,
@@ -938,6 +975,7 @@ impl UserAirConfig {
             size,
             output: self.output.clone(),
             areas: self.areas.clone(),
+            blur_mode: self.blur_mode,
             blur_radius: self.blur_radius,
             noise: self.noise.clone(),
             feather_width: self.feather_width,
@@ -972,7 +1010,8 @@ mod air_tests {
             "air": {
                 "size": "1920x1080",
                 "output": "wallpaper.png",
-                "areas": ["left=0,0,38%,100%"],
+                "areas": ["name=left,x=0,y=0,w=38%,h=100%"],
+                "blur_mode": "fallback",
                 "blur_radius": 12,
                 "noise": {"intensity": 0.0, "probability": 1.0, "seed": 0},
                 "entropy_threshold": 40.0,
@@ -982,7 +1021,8 @@ mod air_tests {
         let cfg: crate::config::WalrusConfig = serde_json::from_value(json).unwrap();
         let resolved = cfg.air.resolve().unwrap();
         assert_eq!(resolved.output, "wallpaper.png");
-        assert_eq!(resolved.areas, vec!["left=0,0,38%,100%"]);
+        assert_eq!(resolved.areas, vec!["name=left,x=0,y=0,w=38%,h=100%"]);
+        assert_eq!(resolved.blur_mode, Some(crate::config::BlurMode::Fallback));
         assert_eq!(resolved.blur_radius, Some(12));
         assert_eq!(resolved.noise.intensity, 0.0);
         // Legacy field is retained on UserAirConfig for metasize compatibility.
@@ -1033,15 +1073,19 @@ mod air_tests {
 
         assert_eq!(
             resolved.presets["low"],
-            vec!["--blur-radius 0", "--feather-width 0"]
+            vec!["--blur-mode force", "--blur-radius 0", "--feather-width 0"]
         );
         assert_eq!(
             resolved.presets["medium"],
-            vec!["--blur-radius 8", "--feather-width 8"]
+            vec!["--blur-mode force", "--blur-radius 8", "--feather-width 8"]
         );
         assert_eq!(
             resolved.presets["high"],
-            vec!["--blur-radius 16", "--feather-width 16"]
+            vec![
+                "--blur-mode force",
+                "--blur-radius 16",
+                "--feather-width 16"
+            ]
         );
         assert_eq!(resolved.preset_by_name("high").unwrap().0, "high");
         assert!(resolved.preset_by_name("missing").is_err());
@@ -1061,7 +1105,7 @@ mod air_tests {
         let resolved = cfg.air.resolve().unwrap();
         assert_eq!(
             resolved.presets["legacy"],
-            vec!["--blur-radius 4", "--feather-width 4"]
+            vec!["--blur-mode force", "--blur-radius 4", "--feather-width 4"]
         );
     }
 

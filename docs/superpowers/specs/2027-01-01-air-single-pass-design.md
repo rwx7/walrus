@@ -162,8 +162,9 @@ Per area, unchanged fields plus simplified blur reasoning:
 }
 ```
 
+`blur_mode` values: `auto`, `fallback`, `force`, `best_effort`.
 `blur_reason` values: `already_legible`, `manual_disabled`, `no_candidate`,
-`met_target`, `blur_insufficient`.
+`met_target`, `forced`, `fallback_radius`, `best_effort`, `blur_insufficient`.
 
 ## Consumer contract
 

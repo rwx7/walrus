@@ -38,20 +38,108 @@ pub fn is_valid_region_name(name: &str) -> bool {
     first.is_ascii_alphabetic() && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+fn parse_keyed_fields(input: &str) -> Result<Vec<(&str, &str)>> {
+    if input.chars().any(char::is_whitespace) {
+        return Err(anyhow!(
+            "Spaces are not allowed in keyed specs: {:?}",
+            input
+        ));
+    }
+    let mut fields = Vec::new();
+    for field in input.split(',') {
+        if field.is_empty() {
+            return Err(anyhow!("Empty field in keyed spec: {:?}", input));
+        }
+        let (key, value) = field
+            .split_once('=')
+            .ok_or_else(|| anyhow!("Invalid keyed field {:?} (expected key=value)", field))?;
+        if key.is_empty() {
+            return Err(anyhow!("Missing key in field {:?}", field));
+        }
+        if value.is_empty() {
+            return Err(anyhow!("Missing value for key {:?}", key));
+        }
+        fields.push((key, value));
+    }
+    Ok(fields)
+}
+
+/// Parse a keyed area spec: `name=NAME,x=...,y=...,w=...,h=...`.
+/// Spaces are rejected, every key is required exactly once, and unknown keys
+/// are errors so typos cannot silently fall back to defaults.
 pub fn parse_area_spec(input: &str) -> Result<AreaSpec> {
-    let (name, spec) = input
-        .split_once('=')
-        .ok_or_else(|| anyhow!("Invalid area format: {}", input))?;
+    let mut name: Option<&str> = None;
+    let mut x: Option<&str> = None;
+    let mut y: Option<&str> = None;
+    let mut w: Option<&str> = None;
+    let mut h: Option<&str> = None;
+
+    for (key, value) in parse_keyed_fields(input)? {
+        let slot = match key {
+            "name" => &mut name,
+            "x" => &mut x,
+            "y" => &mut y,
+            "w" => &mut w,
+            "h" => &mut h,
+            _ => {
+                return Err(anyhow!(
+                    "Unknown area key {:?} (expected name, x, y, w, h)",
+                    key
+                ));
+            }
+        };
+        if slot.is_some() {
+            return Err(anyhow!("Duplicate area key {:?}", key));
+        }
+        *slot = Some(value);
+    }
+
+    let name = name.ok_or_else(|| anyhow!("Missing required area key 'name'"))?;
+    let x = x.ok_or_else(|| anyhow!("Missing required area key 'x'"))?;
+    let y = y.ok_or_else(|| anyhow!("Missing required area key 'y'"))?;
+    let w = w.ok_or_else(|| anyhow!("Missing required area key 'w'"))?;
+    let h = h.ok_or_else(|| anyhow!("Missing required area key 'h'"))?;
     if !is_valid_region_name(name) {
         return Err(anyhow!("Invalid area name: {}", name));
     }
-    if spec.is_empty() {
-        return Err(anyhow!("Invalid area spec: {}", spec));
-    }
     Ok(AreaSpec {
         name: name.to_string(),
-        spec: spec.to_string(),
+        spec: format!("{x},{y},{w},{h}"),
     })
+}
+
+/// Parse keyed dimensions `x=...,y=...,w=...,h=...` and return the legacy
+/// geometry string consumed by `Rect::from_percentage_str`.
+pub fn parse_dimension_spec(input: &str) -> Result<String> {
+    let mut x: Option<&str> = None;
+    let mut y: Option<&str> = None;
+    let mut w: Option<&str> = None;
+    let mut h: Option<&str> = None;
+
+    for (key, value) in parse_keyed_fields(input)? {
+        let slot = match key {
+            "x" => &mut x,
+            "y" => &mut y,
+            "w" => &mut w,
+            "h" => &mut h,
+            _ => {
+                return Err(anyhow!(
+                    "Unknown dimension key {:?} (expected x, y, w, h)",
+                    key
+                ));
+            }
+        };
+        if slot.is_some() {
+            return Err(anyhow!("Duplicate dimension key {:?}", key));
+        }
+        *slot = Some(value);
+    }
+
+    let x = x.ok_or_else(|| anyhow!("Missing required dimension key 'x'"))?;
+    let y = y.ok_or_else(|| anyhow!("Missing required dimension key 'y'"))?;
+    let w = w.ok_or_else(|| anyhow!("Missing required dimension key 'w'"))?;
+    let h = h.ok_or_else(|| anyhow!("Missing required dimension key 'h'"))?;
+    Ok(format!("{x},{y},{w},{h}"))
 }
 
 fn clamped_rect(rect: Rect, image_width: u32, image_height: u32) -> Option<Rect> {
@@ -266,9 +354,7 @@ pub fn composite_blurred_rect(
     processed_rect: Rect,
     feather_width: u32,
 ) -> Result<bool> {
-    if processed.width() != processed_rect.width
-        || processed.height() != processed_rect.height
-    {
+    if processed.width() != processed_rect.width || processed.height() != processed_rect.height {
         return Err(anyhow!("Processed blur region does not match its rect"));
     }
 
@@ -350,7 +436,7 @@ mod tests {
 
     #[test]
     fn parses_metasize_area_spec() {
-        let area = parse_area_spec("top=0,0,100%,30").unwrap();
+        let area = parse_area_spec("name=top,x=0,y=0,w=100%,h=30").unwrap();
         assert_eq!(area.name, "top");
         assert_eq!(area.spec, "0,0,100%,30");
     }
@@ -364,7 +450,7 @@ mod tests {
     #[test]
     fn zero_alpha_scrim_is_not_applied() {
         let source = varied_image();
-        let mut area = analyze_area(&source, "top=0,0,100%,100%", 4)
+        let mut area = analyze_area(&source, "name=top,x=0,y=0,w=100%,h=100%", 4)
             .unwrap()
             .unwrap();
         area.analysis.scrim.alpha = 0.0;
@@ -377,7 +463,7 @@ mod tests {
     #[test]
     fn uniform_area_does_not_apply_scrim() {
         let source = RgbaImage::from_pixel(8, 8, Rgba([90, 110, 130, 255]));
-        let area = analyze_area(&source, "top=0,0,100%,100%", 4)
+        let area = analyze_area(&source, "name=top,x=0,y=0,w=100%,h=100%", 4)
             .unwrap()
             .unwrap();
         assert_eq!(area.analysis.entropy, 0.0);
@@ -396,7 +482,7 @@ mod tests {
                 source.put_pixel(x, y, Rgba([value, value, value, 255]));
             }
         }
-        let area = analyze_area(&source, "top=0,0,100%,100%", 4)
+        let area = analyze_area(&source, "name=top,x=0,y=0,w=100%,h=100%", 4)
             .unwrap()
             .unwrap();
         assert!(area.analysis.entropy < 40.0);
@@ -411,7 +497,7 @@ mod tests {
     #[test]
     fn high_entropy_area_applies_scrim() {
         let source = varied_image();
-        let area = analyze_area(&source, "top=0,0,100%,100%", 4)
+        let area = analyze_area(&source, "name=top,x=0,y=0,w=100%,h=100%", 4)
             .unwrap()
             .unwrap();
         assert!(area.analysis.entropy >= 40.0);
@@ -424,9 +510,13 @@ mod tests {
     #[test]
     fn empty_area_returns_none() {
         let source = varied_image();
-        assert!(analyze_area(&source, "top=0,0,0,2", 4).unwrap().is_none());
         assert!(
-            analyze_area(&source, "top=100,100,2,2", 4)
+            analyze_area(&source, "name=top,x=0,y=0,w=0,h=2", 4)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            analyze_area(&source, "name=top,x=100,y=100,w=2,h=2", 4)
                 .unwrap()
                 .is_none()
         );
@@ -435,7 +525,7 @@ mod tests {
     #[test]
     fn feather_preserves_screen_edge() {
         let source = varied_image();
-        let area = analyze_area(&source, "top=0,0,100%,50%", 4)
+        let area = analyze_area(&source, "name=top,x=0,y=0,w=100%,h=50%", 4)
             .unwrap()
             .unwrap();
         let mut opts = options();
@@ -457,7 +547,7 @@ mod tests {
     #[test]
     fn tiny_area_does_not_panic() {
         let source = RgbaImage::from_pixel(2, 2, Rgba([100, 100, 100, 255]));
-        let area = analyze_area(&source, "top=0,0,100%,100%", 4)
+        let area = analyze_area(&source, "name=top,x=0,y=0,w=100%,h=100%", 4)
             .unwrap()
             .unwrap();
         let mut opts = options();
@@ -483,9 +573,7 @@ mod tests {
             width: 8,
             height: 8,
         };
-        assert!(
-            composite_blurred_rect(&mut output, area, &processed, processed_rect, 2).unwrap()
-        );
+        assert!(composite_blurred_rect(&mut output, area, &processed, processed_rect, 2).unwrap());
         assert_eq!(output.get_pixel(4, 4)[0], 255);
         assert_eq!(output.get_pixel(1, 4)[0], 128);
         let corner = output.get_pixel(1, 1)[0];
@@ -507,8 +595,53 @@ mod tests {
 
     #[test]
     fn invalid_area_names_are_rejected_by_parse() {
-        assert!(parse_area_spec("1start=0,0,10%,10%").is_err());
-        assert!(parse_area_spec("bad-name=0,0,10%,10%").is_err());
-        assert!(parse_area_spec("=0,0,10%,10%").is_err());
+        assert!(parse_area_spec("name=1start,x=0,y=0,w=10%,h=10%").is_err());
+        assert!(parse_area_spec("name=bad-name,x=0,y=0,w=10%,h=10%").is_err());
+        assert!(parse_area_spec("name=,x=0,y=0,w=10%,h=10%").is_err());
+    }
+
+    #[test]
+    fn parses_keyed_dimension_spec() {
+        assert_eq!(
+            parse_dimension_spec("x=10%,y=10%,w=80%,h=80%").unwrap(),
+            "10%,10%,80%,80%"
+        );
+        assert_eq!(
+            parse_dimension_spec("h=32,w=20%,y=0,x=0").unwrap(),
+            "0,0,20%,32"
+        );
+        for invalid in [
+            "x=0,y=0,w=10%",
+            "x=0,y=0,w=10%,h=10%,extra=1",
+            "x=0,x=1,y=0,w=10%,h=10%",
+            "  x=0,y=0,w=10%,h=10%",
+            "name=top,x=0,y=0,w=10%,h=10%",
+        ] {
+            assert!(
+                parse_dimension_spec(invalid).is_err(),
+                "expected {invalid:?} to be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn area_spec_rejects_spaces_unknown_duplicate_and_missing_keys() {
+        for invalid in [
+            "name=top, x=0,y=0,w=10%,h=10%",
+            "name=top,x=0,y=0,w=10%,h=10%,extra=1",
+            "name=top,name=other,x=0,y=0,w=10%,h=10%",
+            "name=top,x=0,y=0,w=10%",
+            "name=top,x=0,y=0,w=10%,h=",
+            "name=top,x=0,y=0,,h=10%",
+            "top=0,0,10%,10%",
+        ] {
+            assert!(
+                parse_area_spec(invalid).is_err(),
+                "expected {invalid:?} to be rejected"
+            );
+        }
+        let area = parse_area_spec("h=10%,w=10%,y=0,x=0,name=top").unwrap();
+        assert_eq!(area.name, "top");
+        assert_eq!(area.spec, "0,0,10%,10%");
     }
 }

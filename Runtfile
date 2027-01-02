@@ -76,16 +76,16 @@ air-wallpaper() {
 	# that materially improve, and leaves already-legible wallpapers untouched.
 	local IMAGE="${1:-$HOME/Pictures/sunrise_over_the_hani_rice_terraces_yunnan-1qboicu5qx8i1.png}"
 	# local EXE=target/release/walrus
-	# 2560x1440 wallpaper; left=0,30%,32,40% places a 32px-wide bar from 30% to 70% height
+	# 2560x1440 wallpaper; w=32,h=40% places a 32px-wide bar from 30% to 70% height
 	walrus airify "$IMAGE" --size 2560x1440 --output ~/tmp/wallpaper.png \
-		--area top_left=0,0,20%,32 \
-		--area top_center=30%,0,40%,32 \
-		--area top_right=80%,0,20%,32 \
-		--area left=0,30%,32,40% \
+		--area name=top_left,x=0,y=0,w=20%,h=32 \
+		--area name=top_center,x=30%,y=0,w=40%,h=32 \
+		--area name=top_right,x=80%,y=0,w=20%,h=32 \
+		--area name=left,x=0,y=30%,w=32,h=40% \
 		--text-contrast 7 \
 		--preview
 
+	# --blur-mode fallback \
 	# --blur-radius 8 \
-	# --blur-keep-insufficient \
 
 }
