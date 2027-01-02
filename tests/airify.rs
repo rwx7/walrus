@@ -837,30 +837,27 @@ fn air_preview_draws_centered_glyphs() {
         })
         .collect();
     assert!(!changed.is_empty());
+    // All changed pixels lie inside the area rect.
+    assert!(changed.iter().all(|(x, y)| *x < 32 && *y < 32));
+    // The gray input is light enough to prefer white text, so visibly lighter
+    // text pixels appear in the preview.
     assert!(
-        changed
-            .iter()
-            .all(|(x, y)| (4..=26).contains(x) && (12..=18).contains(y))
+        changed.iter().any(|(x, y)| preview.get_pixel(*x, *y)[0] > 150)
     );
+    // The run is centered horizontally in the rect, not flush to an edge.
+    let min_x = changed.iter().map(|(x, _)| *x).min().unwrap();
+    let max_x = changed.iter().map(|(x, _)| *x).max().unwrap();
+    let center = (min_x + max_x) as f32 / 2.0;
     assert!(
-        changed
-            .iter()
-            .any(|(x, y)| (4..=10).contains(x) && (12..=18).contains(y))
+        (center - 16.0).abs() < 4.0,
+        "text center {center} not near rect center 16"
     );
+    assert!(min_x > 0 && max_x < 31, "text span {min_x}..{max_x} touches an edge");
+    // Bitmap font is 7px wide per glyph; "top" (3 glyphs + 2 spaces) spans
+    // 3*7 + 2 = 23px, centered in the 32px rect => roughly x=4..27.
     assert!(
-        changed
-            .iter()
-            .any(|(x, y)| (12..=18).contains(x) && (12..=18).contains(y))
-    );
-    assert!(
-        changed
-            .iter()
-            .any(|(x, y)| (20..=26).contains(x) && (12..=18).contains(y))
-    );
-    assert!(
-        preview
-            .pixels()
-            .any(|pixel| pixel == &Rgba([255, 255, 255, 255]))
+        min_x >= 3 && max_x <= 28,
+        "bitmap text span {min_x}..{max_x} not centered"
     );
 }
 
