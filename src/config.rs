@@ -768,36 +768,79 @@ fn default_air_default_preset() -> String {
     "low".to_string()
 }
 
+/// A named preset: a list of `airify` CLI option strings (for example
+/// `"--text-contrast 12.0"`), parsed like command-line options.
+pub type AirPreset = Vec<String>;
+
 fn default_air_presets() -> BTreeMap<String, AirPreset> {
     BTreeMap::from([
         (
             "low".to_string(),
-            AirPreset {
-                blur_radius: 0,
-                feather_width: 0,
-            },
+            vec![
+                "--blur-radius 0".to_string(),
+                "--feather-width 0".to_string(),
+            ],
         ),
         (
             "medium".to_string(),
-            AirPreset {
-                blur_radius: 8,
-                feather_width: 8,
-            },
+            vec![
+                "--blur-radius 8".to_string(),
+                "--feather-width 8".to_string(),
+            ],
         ),
         (
             "high".to_string(),
-            AirPreset {
-                blur_radius: 16,
-                feather_width: 16,
-            },
+            vec![
+                "--blur-radius 16".to_string(),
+                "--feather-width 16".to_string(),
+            ],
         ),
     ])
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-pub struct AirPreset {
-    pub blur_radius: u32,
-    pub feather_width: u32,
+fn deserialize_air_presets<'de, D>(
+    deserializer: D,
+) -> std::result::Result<BTreeMap<String, AirPreset>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum PresetValue {
+        Options(Vec<String>),
+        Legacy {
+            #[serde(default)]
+            blur_radius: Option<u32>,
+            #[serde(default)]
+            feather_width: Option<u32>,
+        },
+    }
+
+    let raw = BTreeMap::<String, PresetValue>::deserialize(deserializer)?;
+    Ok(raw
+        .into_iter()
+        .map(|(name, value)| {
+            let tokens = match value {
+                PresetValue::Options(tokens) => tokens,
+                PresetValue::Legacy {
+                    blur_radius,
+                    feather_width,
+                } => {
+                    let mut tokens = Vec::new();
+                    if let Some(radius) = blur_radius {
+                        tokens.push(format!("--blur-radius {radius}"));
+                    }
+                    if let Some(width) = feather_width {
+                        tokens.push(format!("--feather-width {width}"));
+                    }
+                    tokens
+                }
+            };
+            (name, tokens)
+        })
+        .collect())
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -822,7 +865,10 @@ pub struct UserAirConfig {
     pub text_hue_source: TextHueSource,
     #[serde(default = "default_air_default_preset")]
     pub default_preset: String,
-    #[serde(default = "default_air_presets")]
+    #[serde(
+        default = "default_air_presets",
+        deserialize_with = "deserialize_air_presets"
+    )]
     pub presets: BTreeMap<String, AirPreset>,
 }
 
@@ -858,6 +904,7 @@ pub struct ResolvedAirConfig {
 }
 
 impl ResolvedAirConfig {
+    #[allow(dead_code)]
     pub fn preset_by_name<'a>(&'a self, name: &str) -> Result<(&'a str, &'a AirPreset)> {
         self.presets
             .get_key_value(name)
@@ -984,10 +1031,18 @@ mod air_tests {
         let cfg: crate::config::WalrusConfig = serde_json::from_value(value).unwrap();
         let resolved = cfg.air.resolve().unwrap();
 
-        assert_eq!(resolved.presets["low"].blur_radius, 0);
-        assert_eq!(resolved.presets["low"].feather_width, 0);
-        assert_eq!(resolved.presets["medium"].blur_radius, 8);
-        assert_eq!(resolved.presets["high"].feather_width, 16);
+        assert_eq!(
+            resolved.presets["low"],
+            vec!["--blur-radius 0", "--feather-width 0"]
+        );
+        assert_eq!(
+            resolved.presets["medium"],
+            vec!["--blur-radius 8", "--feather-width 8"]
+        );
+        assert_eq!(
+            resolved.presets["high"],
+            vec!["--blur-radius 16", "--feather-width 16"]
+        );
         assert_eq!(resolved.preset_by_name("high").unwrap().0, "high");
         assert!(resolved.preset_by_name("missing").is_err());
     }
@@ -1004,7 +1059,10 @@ mod air_tests {
         let cfg: crate::config::WalrusConfig = serde_json::from_value(value).unwrap();
 
         let resolved = cfg.air.resolve().unwrap();
-        assert_eq!(resolved.presets["legacy"].blur_radius, 4);
+        assert_eq!(
+            resolved.presets["legacy"],
+            vec!["--blur-radius 4", "--feather-width 4"]
+        );
     }
 
     #[test]
@@ -1014,16 +1072,8 @@ mod air_tests {
             "air": {
                 "size": "8x8",
                 "presets": {
-                    "medium": {
-                        "blur_radius": 7,
-                        "feather_width": 12,
-                        "entropy_threshold": 40.0
-                    },
-                    "custom": {
-                        "blur_radius": 3,
-                        "feather_width": 4,
-                        "entropy_threshold": 60.0
-                    }
+                    "medium": ["--blur-radius 7", "--feather-width 12"],
+                    "custom": ["--blur-radius 3", "--text-contrast 12.0"]
                 }
             }
         });
@@ -1031,7 +1081,14 @@ mod air_tests {
         let config = crate::config::load_config(Some(file.path().to_str().unwrap())).unwrap();
         let resolved = config.air.resolve().unwrap();
 
-        assert_eq!(resolved.presets["medium"].blur_radius, 7);
-        assert_eq!(resolved.presets["custom"].feather_width, 4);
+        assert_eq!(
+            resolved.presets["medium"],
+            vec!["--blur-radius 7", "--feather-width 12"]
+        );
+        assert_eq!(
+            resolved.presets["custom"],
+            vec!["--blur-radius 3", "--text-contrast 12.0"]
+        );
+        assert!(resolved.presets.contains_key("low"));
     }
 }

@@ -96,13 +96,13 @@
   "air": {
     "output": "wallpaper.png",
     "areas": [],
-    // Automatic areas use glyph-scale contrast analysis; presets are optional
-    // manual overrides selected with --preset.
+    // Presets are named lists of airify CLI option strings, selected with
+    // --preset. Explicit CLI options override the selected preset.
     "default_preset": "low",
     "presets": {
-      "low": { "blur_radius": 0, "feather_width": 0 },
-      "medium": { "blur_radius": 8, "feather_width": 8 },
-      "high": { "blur_radius": 16, "feather_width": 16 }
+      "low": ["--blur-radius 0", "--feather-width 0"],
+      "medium": ["--blur-radius 8", "--feather-width 8"],
+      "high": ["--blur-radius 16", "--feather-width 16"]
     },
     "noise": { "intensity": 0.0, "probability": 1.0, "seed": 0 },
     // WCAG contrast target for small bar text (7.0 = AAA normal text)

@@ -81,11 +81,9 @@ fn main() {
         #[cfg(feature = "wallpaper")]
         Commands::Airify(args) => {
             let mut air = config.air.clone();
-            if let Some(s) = &args.size {
-                air.size = Some(s.clone());
-            }
-            if let Some(o) = &args.output {
-                air.output = o.clone();
+            if let Err(e) = commands::airify::prepare_air_config(&mut air, args) {
+                eprintln!("Error: {e}");
+                std::process::exit(1);
             }
             let resolved = match air.resolve() {
                 Ok(r) => r,

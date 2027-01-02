@@ -20,24 +20,24 @@ fn preset_map() -> BTreeMap<String, AirPreset> {
     BTreeMap::from([
         (
             "low".to_string(),
-            AirPreset {
-                blur_radius: 0,
-                feather_width: 0,
-            },
+            vec![
+                "--blur-radius 0".to_string(),
+                "--feather-width 0".to_string(),
+            ],
         ),
         (
             "medium".to_string(),
-            AirPreset {
-                blur_radius: 8,
-                feather_width: 8,
-            },
+            vec![
+                "--blur-radius 8".to_string(),
+                "--feather-width 8".to_string(),
+            ],
         ),
         (
             "high".to_string(),
-            AirPreset {
-                blur_radius: 16,
-                feather_width: 16,
-            },
+            vec![
+                "--blur-radius 16".to_string(),
+                "--feather-width 16".to_string(),
+            ],
         ),
     ])
 }
@@ -75,14 +75,14 @@ fn args(input: &std::path::Path) -> AirifyArgs {
         size: None,
         area: Vec::new(),
         gen_theme: None,
-        material_variant: "tonal_spot".to_string(),
-        material_mode: "dark".to_string(),
+        material_variant: None,
+        material_mode: None,
         entropy_threshold: None,
         blur_radius: None,
         feather_width: None,
         preset: None,
         blur_keep_insufficient: false,
-        text_color: TextColorArg::Tonal,
+        text_color: None,
         text_contrast: None,
         preview: false,
     }
@@ -462,7 +462,7 @@ fn air_text_color_black_white_skips_tonal_text() {
     source.save(&input).unwrap();
     let config = resolved(&output, (128, 32), vec!["sky=0,0,100%,100%".to_string()]);
     let mut air_args = args(&input);
-    air_args.text_color = TextColorArg::BlackWhite;
+    air_args.text_color = Some(TextColorArg::BlackWhite);
 
     run_airify(air_args, &config).unwrap();
 
@@ -495,7 +495,7 @@ fn air_new_flags_parse_from_cli() {
     ])
     .unwrap();
     assert!(cli.air.blur_keep_insufficient);
-    assert_eq!(cli.air.text_color, TextColorArg::BlackWhite);
+    assert_eq!(cli.air.text_color, Some(TextColorArg::BlackWhite));
     assert_eq!(cli.air.text_contrast, Some(4.5));
 }
 
@@ -872,7 +872,7 @@ fn air_unknown_preset_returns_error() {
 }
 
 #[test]
-fn air_legacy_fields_override_preset() {
+fn air_preset_overrides_config_defaults() {
     let tmp = TempDir::new().unwrap();
     let input = tmp.path().join("input.png");
     let output = tmp.path().join("wallpaper.png");
@@ -881,7 +881,7 @@ fn air_legacy_fields_override_preset() {
         "size": "128x32",
         "blur_radius": 7,
         "feather_width": 9,
-        "entropy_threshold": 40.0
+        "text_contrast": 5.0
     }))
     .unwrap();
     let mut config = user.resolve().unwrap();
@@ -889,6 +889,14 @@ fn air_legacy_fields_override_preset() {
     assert_eq!(config.feather_width, Some(9));
     config.output = output.to_string_lossy().into_owned();
     config.areas = vec!["top=0,0,100%,100%".to_string()];
+    config.presets.insert(
+        "high".to_string(),
+        vec![
+            "--blur-radius 16".to_string(),
+            "--feather-width 16".to_string(),
+            "--text-contrast 4.5".to_string(),
+        ],
+    );
     let mut air_args = args(&input);
     air_args.preset = Some("high".to_string());
 
@@ -897,8 +905,9 @@ fn air_legacy_fields_override_preset() {
     let metadata = read_metadata(&output);
     let area = &metadata["areas"]["top"];
     assert_eq!(area["preset"].as_str().unwrap(), "high");
-    assert_eq!(area["blur_radius"].as_u64().unwrap(), 7);
-    assert_eq!(area["feather_width"].as_u64().unwrap(), 9);
+    assert_eq!(area["blur_radius"].as_u64().unwrap(), 16);
+    assert_eq!(area["feather_width"].as_u64().unwrap(), 16);
+    assert_eq!(area["contrast"]["target"].as_f64().unwrap(), 4.5);
     assert!(area["blur_applied"].as_bool().unwrap());
 }
 
@@ -977,6 +986,142 @@ fn air_blur_feathers_outward_beyond_area() {
     assert!(changed.iter().all(|&(x, y)| {
         (24..104).contains(&x) && (0..32).contains(&y)
     }));
+}
+
+#[test]
+fn air_preset_supports_all_cli_options_and_cli_overrides() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let output = tmp.path().join("wallpaper.png");
+    sky_gradient().save(&input).unwrap();
+    let mut config = resolved(&output, (128, 32), Vec::new());
+    config.presets.insert(
+        "custom".to_string(),
+        vec![
+            "--area top=0,0,100%,100%".to_string(),
+            "--blur-radius 4".to_string(),
+            "--blur-keep-insufficient".to_string(),
+            "--text-contrast 4.5".to_string(),
+            "--text-color black_white".to_string(),
+            "--gen-theme no".to_string(),
+        ],
+    );
+    let mut air_args = args(&input);
+    air_args.preset = Some("custom".to_string());
+
+    run_airify(air_args, &config).unwrap();
+
+    let metadata = read_metadata(&output);
+    let area = &metadata["areas"]["top"];
+    assert_eq!(area["preset"].as_str().unwrap(), "custom");
+    assert_eq!(area["blur_radius"].as_u64().unwrap(), 4);
+    assert_eq!(area["contrast"]["target"].as_f64().unwrap(), 4.5);
+    assert_eq!(area["text"]["prefer"].as_str().unwrap(), "black_white");
+    assert!(metadata["material_theme"].is_null());
+
+    let output_cli = tmp.path().join("wallpaper-cli.png");
+    let output_cli_str = output_cli.to_string_lossy().into_owned();
+    config.output = output_cli_str;
+    let mut cli_args = args(&input);
+    cli_args.preset = Some("custom".to_string());
+    cli_args.blur_radius = Some(2);
+    cli_args.text_contrast = Some(3.0);
+    cli_args.text_color = Some(TextColorArg::Tonal);
+    cli_args.gen_theme = Some("80%".to_string());
+
+    run_airify(cli_args, &config).unwrap();
+
+    let metadata = read_metadata(&output_cli);
+    let area = &metadata["areas"]["top"];
+    assert_eq!(area["blur_radius"].as_u64().unwrap(), 2);
+    assert_eq!(area["contrast"]["target"].as_f64().unwrap(), 3.0);
+    assert_eq!(area["text"]["prefer"].as_str().unwrap(), "tonal");
+    assert!(metadata["material_theme"].is_object());
+}
+
+#[test]
+fn air_invalid_preset_tokens_are_reported() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let output = tmp.path().join("wallpaper.png");
+    sky_gradient().save(&input).unwrap();
+    let mut config = resolved(&output, (128, 32), vec!["top=0,0,100%,100%".to_string()]);
+    config
+        .presets
+        .insert("bad".to_string(), vec!["--not-an-option".to_string()]);
+    let mut air_args = args(&input);
+    air_args.preset = Some("bad".to_string());
+
+    let err = run_airify(air_args.clone(), &config).unwrap_err().to_string();
+    assert!(err.contains("Invalid air preset 'bad'"), "{err}");
+
+    config
+        .presets
+        .insert("recursive".to_string(), vec!["--preset high".to_string()]);
+    air_args.preset = Some("recursive".to_string());
+    let err = run_airify(air_args, &config).unwrap_err().to_string();
+    assert!(err.contains("cannot reference another preset"), "{err}");
+}
+
+#[test]
+fn air_preset_can_supply_size_and_output_before_resolution() {
+    let mut user: walrus::config::UserAirConfig = serde_json::from_value(serde_json::json!({
+        "presets": {
+            "small": ["--size 64x32", "--output front.png"]
+        }
+    }))
+    .unwrap();
+    let mut air_args = args(std::path::Path::new("input.png"));
+    air_args.preset = Some("small".to_string());
+
+    walrus::commands::airify::prepare_air_config(&mut user, &air_args).unwrap();
+    assert_eq!(user.size.as_deref(), Some("64x32"));
+    assert_eq!(user.output, "front.png");
+
+    air_args.size = Some("128x32".to_string());
+    air_args.output = Some("cli.png".to_string());
+    walrus::commands::airify::prepare_air_config(&mut user, &air_args).unwrap();
+    assert_eq!(user.size.as_deref(), Some("128x32"));
+    assert_eq!(user.output, "cli.png");
+}
+
+#[test]
+fn air_gen_theme_accepts_no_center_percent_and_explicit_area() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    sky_gradient().save(&input).unwrap();
+
+    let run_with_spec = |name: &str, spec: &str| {
+        let output = tmp.path().join(format!("{name}.png"));
+        let config = resolved(
+            &output,
+            (128, 32),
+            vec!["top=0,0,100%,100%".to_string()],
+        );
+        let mut air_args = args(&input);
+        air_args.gen_theme = Some(spec.to_string());
+        let result = run_airify(air_args, &config);
+        (result, output)
+    };
+
+    let (result, output_no) = run_with_spec("no", "no");
+    result.unwrap();
+    assert!(read_metadata(&output_no)["material_theme"].is_null());
+
+    let (result, output_pct) = run_with_spec("percent", "80%");
+    result.unwrap();
+    let centered = read_metadata(&output_pct)["material_theme"].clone();
+    assert!(centered.is_object());
+
+    let (result, output_explicit) = run_with_spec("explicit", "10%,10%,80%,80%");
+    result.unwrap();
+    let explicit = read_metadata(&output_explicit)["material_theme"].clone();
+    assert_eq!(centered, explicit);
+
+    for invalid in ["0%", "101%", "bad"] {
+        let (result, _) = run_with_spec("invalid", invalid);
+        assert!(result.is_err(), "expected {invalid:?} to fail");
+    }
 }
 
 #[test]

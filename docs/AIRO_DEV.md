@@ -657,9 +657,14 @@ writes a sidecar `.json` with per-area metadata.
   `text.scrim` is solved for the recommended text color. Metadata also retains
   both fixed polarities: `scrim.light_text` (dark scrim) and `scrim.dark_text`
   (light scrim). Alpha values are CSS-ready and rounded up to two decimals.
-- `--preset` selects an optional manual blur/feather override; `--blur-radius` and
-  `--feather-width` override individual values. The legacy `--entropy-threshold`
-  flag is accepted as a deprecated no-op.
+- `--preset` selects a named preset from `air.presets`. Each preset is an
+  array of `airify` CLI option strings, for example
+  `["--text-contrast 12.0", "--blur-radius 32"]`, parsed like command-line
+  options. Explicit command-line options override preset values.
+- `--gen-theme` accepts `no`, a centered percentage such as `80%` (which uses
+  `10%,10%,80%,80%`), or an explicit `x,y,w,h` area for the Material theme
+  sidecar. `--blur-radius` and `--feather-width` override individual values.
+  The legacy `--entropy-threshold` flag is accepted as a deprecated no-op.
 
 See `docs/superpowers/specs/2027-01-01-air-hue-text-design.md` for the
 hue-preserving text algorithm and metadata schema, and

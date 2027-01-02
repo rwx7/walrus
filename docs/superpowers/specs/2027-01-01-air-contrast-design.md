@@ -85,9 +85,11 @@ Per area:
 - `air.text_contrast` selects the WCAG target (default `7.0`).
 - `air.text_hue_source` selects the palette role used to seed hue-preserving
   text (`base` by default, or `primary`, `secondary`, `tertiary`).
-- `--preset` is an optional manual override. Presets only define
-  `blur_radius` and `feather_width`; old preset `entropy_threshold` fields are
-  ignored for compatibility.
+- `--preset` selects a named preset from `air.presets`. Each preset is a list
+  of CLI option strings (for example `["--text-contrast 12.0"]`) parsed like
+  command-line options; explicit CLI options override preset values. Legacy
+  object presets with `blur_radius`/`feather_width` are accepted for
+  compatibility, with `entropy_threshold` ignored.
 - `--blur-radius` overrides automatic blur (`0` disables blur).
 - `--feather-width` overrides automatic feather (default is 2x the blur radius
   when blur is applied; the feather fades outward beyond the area and is

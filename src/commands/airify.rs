@@ -7,19 +7,21 @@ use crate::commands::helpers::{
     auto_feather_width, composite_blurred_rect, draw_area_preview_at,
     evaluate_contrast_with_options, kmeans_image_n, resolve_area_rect,
 };
-use crate::config::{ResolvedAirConfig, TextHueSource};
+use crate::config::{AirPreset, ResolvedAirConfig, TextHueSource, UserAirConfig};
 use crate::core::dim::{Rect, Resolution};
 use crate::core::image::{self as core_image, noise_in_place, scale_blur_img_rect_radius_region};
 use anyhow::{Context, Result, anyhow};
 use clap::Args;
 use image::{imageops::crop_imm, ImageFormat, RgbaImage};
 use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Instant;
 
-#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(clap::ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextColorArg {
     /// Use a tonal color derived from the area palette, falling back to black/white
+    #[default]
     #[value(name = "tonal", alias = "hue")]
     Tonal,
     /// Always use high-contrast black or white text
@@ -85,22 +87,17 @@ pub struct AirifyArgs {
     #[arg(long, help_heading = "Blur options")]
     pub feather_width: Option<u32>,
 
-    /// Named manual override preset for blur and feather
-    #[arg(long, help_heading = "Blur options")]
+    /// Named preset from config (explicit CLI options override its values)
+    #[arg(long, help_heading = "Wallpaper options")]
     pub preset: Option<String>,
 
     /// Keep the best blur attempt even when it still fails the contrast target
     #[arg(long, help_heading = "Blur options")]
     pub blur_keep_insufficient: bool,
 
-    /// Recommended foreground color strategy (tonal or black_white)
-    #[arg(
-        long,
-        value_enum,
-        default_value = "tonal",
-        help_heading = "Text options"
-    )]
-    pub text_color: TextColorArg,
+    /// Recommended foreground color strategy (default: tonal; or black_white)
+    #[arg(long, value_enum, help_heading = "Text options")]
+    pub text_color: Option<TextColorArg>,
 
     /// Minimum WCAG contrast ratio (1.0-21.0; defaults to air.text_contrast, usually 7.0)
     #[arg(
@@ -111,19 +108,19 @@ pub struct AirifyArgs {
     )]
     pub text_contrast: Option<f32>,
 
-    /// Generate a Material Design theme from this area (same `x,y,w,h` parser
-    /// as `--area`) and append it to the sidecar JSON. Dimensions are required.
+    /// Generate a Material Design theme: `no`, centered `<percent>%`, or
+    /// explicit `x,y,w,h` area
     #[arg(long, help_heading = "Material theme options")]
     pub gen_theme: Option<String>,
 
-    /// Material Design scheme variant (tonal_spot, vibrant, expressive,
-    /// content, neutral, monochrome, fidelity, fruit_salad, rainbow)
-    #[arg(long, default_value = "tonal_spot", help_heading = "Material theme options")]
-    pub material_variant: String,
+    /// Material Design scheme variant (default: tonal_spot; also vibrant,
+    /// expressive, content, neutral, monochrome, fidelity, fruit_salad, rainbow)
+    #[arg(long, help_heading = "Material theme options")]
+    pub material_variant: Option<String>,
 
-    /// Material Design theme mode (light or dark)
-    #[arg(long, default_value = "dark", help_heading = "Material theme options")]
-    pub material_mode: String,
+    /// Material Design theme mode (default: dark; or light)
+    #[arg(long, help_heading = "Material theme options")]
+    pub material_mode: Option<String>,
 
     /// Draw area-name preview glyphs using the recommended foreground color
     #[arg(long, help_heading = "Diagnostics")]
@@ -132,6 +129,219 @@ pub struct AirifyArgs {
     /// Deprecated legacy flag; entropy gating has been replaced by contrast analysis
     #[arg(long = "entropy-threshold", hide = true)]
     pub entropy_threshold: Option<f32>,
+}
+
+impl AirifyArgs {
+    /// Fill fields left unset on `self` with values from a selected preset.
+    /// Input and `--preset` are never inherited from the preset itself.
+    fn apply_lower_precedence(&mut self, fallback: &AirifyArgs) {
+        if self.output.is_none() {
+            self.output = fallback.output.clone();
+        }
+        if self.size.is_none() {
+            self.size = fallback.size.clone();
+        }
+        if self.area.is_empty() {
+            self.area = fallback.area.clone();
+        }
+        if self.blur_radius.is_none() {
+            self.blur_radius = fallback.blur_radius;
+        }
+        if self.feather_width.is_none() {
+            self.feather_width = fallback.feather_width;
+        }
+        self.blur_keep_insufficient |= fallback.blur_keep_insufficient;
+        if self.text_color.is_none() {
+            self.text_color = fallback.text_color;
+        }
+        if self.text_contrast.is_none() {
+            self.text_contrast = fallback.text_contrast;
+        }
+        if self.gen_theme.is_none() {
+            self.gen_theme = fallback.gen_theme.clone();
+        }
+        if self.material_variant.is_none() {
+            self.material_variant = fallback.material_variant.clone();
+        }
+        if self.material_mode.is_none() {
+            self.material_mode = fallback.material_mode.clone();
+        }
+        self.preview |= fallback.preview;
+        if self.entropy_threshold.is_none() {
+            self.entropy_threshold = fallback.entropy_threshold;
+        }
+    }
+}
+
+#[derive(clap::Parser)]
+struct PresetCli {
+    #[command(flatten)]
+    air: AirifyArgs,
+}
+
+fn split_preset_tokens(name: &str, entries: &[String]) -> Result<Vec<String>> {
+    let mut tokens = Vec::new();
+    for entry in entries {
+        let mut current = String::new();
+        let mut in_token = false;
+        let mut quote: Option<char> = None;
+        let mut chars = entry.chars();
+        while let Some(ch) = chars.next() {
+            match quote {
+                Some(q) => {
+                    if ch == q {
+                        quote = None;
+                    } else if ch == '\\' && q == '"' {
+                        let Some(next) = chars.next() else {
+                            return Err(anyhow!(
+                                "Unfinished escape in air preset '{}'",
+                                name
+                            ));
+                        };
+                        current.push(next);
+                    } else {
+                        current.push(ch);
+                    }
+                }
+                None => {
+                    if ch.is_whitespace() {
+                        if in_token {
+                            tokens.push(std::mem::take(&mut current));
+                            in_token = false;
+                        }
+                    } else if ch == '\'' || ch == '"' {
+                        quote = Some(ch);
+                        in_token = true;
+                    } else if ch == '\\' {
+                        let Some(next) = chars.next() else {
+                            return Err(anyhow!(
+                                "Unfinished escape in air preset '{}'",
+                                name
+                            ));
+                        };
+                        current.push(next);
+                        in_token = true;
+                    } else {
+                        current.push(ch);
+                        in_token = true;
+                    }
+                }
+            }
+        }
+        if quote.is_some() {
+            return Err(anyhow!("Unclosed quote in air preset '{}'", name));
+        }
+        if in_token {
+            tokens.push(current);
+        }
+    }
+    Ok(tokens)
+}
+
+fn parse_preset_args(name: &str, entries: &[String]) -> Result<AirifyArgs> {
+    let tokens = split_preset_tokens(name, entries)?;
+    let mut argv = Vec::with_capacity(tokens.len() + 2);
+    argv.push("walrus".to_string());
+    argv.push("__airify_preset__".to_string());
+    argv.extend(tokens);
+    let parsed = <PresetCli as clap::Parser>::try_parse_from(&argv)
+        .map_err(|err| anyhow!("Invalid air preset '{}': {}", name, err))?;
+    if parsed.air.preset.is_some() {
+        return Err(anyhow!(
+            "Air preset '{}' cannot reference another preset with --preset",
+            name
+        ));
+    }
+    Ok(parsed.air)
+}
+
+fn effective_cli_args(
+    args: &AirifyArgs,
+    presets: &BTreeMap<String, AirPreset>,
+) -> Result<AirifyArgs> {
+    let mut effective = args.clone();
+    if let Some(name) = args.preset.as_deref() {
+        let preset = presets
+            .get(name)
+            .ok_or_else(|| anyhow!("Unknown air preset '{}'", name))?;
+        let parsed = parse_preset_args(name, preset)?;
+        effective.apply_lower_precedence(&parsed);
+    }
+    Ok(effective)
+}
+
+/// Apply CLI/preset size and output overrides to the user config before
+/// resolution so presets can provide a required size.
+pub fn prepare_air_config(air: &mut UserAirConfig, args: &AirifyArgs) -> Result<()> {
+    let effective = effective_cli_args(args, &air.presets)?;
+    if let Some(size) = effective.size {
+        air.size = Some(size);
+    }
+    if let Some(output) = effective.output {
+        air.output = output;
+    }
+    Ok(())
+}
+
+fn resolve_gen_theme_rect(source: &RgbaImage, spec: &str) -> Result<Option<Rect>> {
+    let spec = spec.trim();
+    if spec.eq_ignore_ascii_case("no") {
+        return Ok(None);
+    }
+    if spec.is_empty() {
+        return Err(anyhow!(
+            "Invalid --gen-theme value: expected 'no', '<percent>%', or 'x,y,w,h'"
+        ));
+    }
+    let area_spec = if !spec.contains(',') {
+        let Some(percent_str) = spec.strip_suffix('%') else {
+            return Err(anyhow!(
+                "Invalid --gen-theme area '{}' (expected 'no', '<percent>%', or 'x,y,w,h')",
+                spec
+            ));
+        };
+        let percent: f32 = percent_str
+            .trim()
+            .parse()
+            .map_err(|_| anyhow!("Invalid --gen-theme percentage '{}'", spec))?;
+        if !percent.is_finite() || percent <= 0.0 || percent > 100.0 {
+            return Err(anyhow!(
+                "--gen-theme percentage must be greater than 0 and at most 100 (got '{}')",
+                spec
+            ));
+        }
+        let offset = (100.0 - percent) / 2.0;
+        format!("{offset}%,{offset}%,{percent}%,{percent}%")
+    } else {
+        spec.to_string()
+    };
+    let rect = Rect::from_percentage_str(&area_spec, source.width(), source.height())
+        .ok_or_else(|| {
+            anyhow!(
+                "Invalid --gen-theme area '{}' (expected 'no', '<percent>%', or 'x,y,w,h')",
+                spec
+            )
+        })?;
+    let x = rect.x.max(0);
+    let y = rect.y.max(0);
+    if rect.width == 0
+        || rect.height == 0
+        || x >= source.width() as i32
+        || y >= source.height() as i32
+    {
+        return Err(anyhow!(
+            "gen-theme area '{}' is empty or outside the image",
+            spec
+        ));
+    }
+    let width = rect.width.min(source.width() - x as u32);
+    let height = rect.height.min(source.height() - y as u32);
+    Ok(Some(Rect {
+        x,
+        y,
+        width,
+        height,
+    }))
 }
 
 fn apply_noise_if_configured(processed: &mut RgbaImage, resolved: &ResolvedAirConfig) {
@@ -232,25 +442,27 @@ fn insufficient_candidate_is_better(
 pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> {
     let debug = std::env::var("WALRUS_DEBUG").is_ok();
     let total_start = Instant::now();
-    let size = match &args.size {
+    let effective = effective_cli_args(&args, &resolved.presets)?;
+    let size = match &effective.size {
         Some(value) => value
             .parse::<Resolution>()
             .map_err(|_| anyhow!("Invalid size format: '{}'", value))?,
         None => resolved.size,
     };
-    let output = args
+    let output = effective
         .output
         .clone()
         .unwrap_or_else(|| resolved.output.clone());
-    let areas = if args.area.is_empty() {
+    let areas = if effective.area.is_empty() {
         resolved.areas.clone()
     } else {
-        args.area.clone()
+        effective.area.clone()
     };
-    let text_contrast = match args.text_contrast {
+    let text_contrast = match effective.text_contrast {
         Some(ratio) => validate_wcag_contrast(ratio).map_err(|message| anyhow!(message))?,
         None => resolved.text_contrast,
     };
+    let text_color = effective.text_color.unwrap_or(TextColorArg::Tonal);
 
     let resize_start = Instant::now();
     let source = core_image::resize_img_fill_fast(&args.input, size.width, size.height)
@@ -260,22 +472,12 @@ pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> 
     }
     let mut wallpaper = source.clone();
 
-    let explicit_preset = match args.preset.as_deref() {
-        Some(name) => Some(resolved.preset_by_name(name)?),
-        None => None,
-    };
-    let explicit_preset_name = explicit_preset.map(|(name, _)| name);
-    let manual_blur_radius = args
-        .blur_radius
-        .or(resolved.blur_radius)
-        .or(explicit_preset.map(|(_, preset)| preset.blur_radius));
-    let manual_feather_width = args
-        .feather_width
-        .or(resolved.feather_width)
-        .or(explicit_preset.map(|(_, preset)| preset.feather_width));
+    let explicit_preset_name = args.preset.as_deref();
+    let manual_blur_radius = effective.blur_radius.or(resolved.blur_radius);
+    let manual_feather_width = effective.feather_width.or(resolved.feather_width);
 
     // Legacy flag remains accepted for old scripts but no longer gates pixels.
-    let _ = args.entropy_threshold;
+    let _ = effective.entropy_threshold;
 
     let mut analyzed_areas: Vec<AirAreaResult> = Vec::new();
 
@@ -300,7 +502,7 @@ pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> 
         let contrast_options = ContrastOptions {
             target_contrast: text_contrast,
             hue_seed: hue_seed.as_ref(),
-            text_color: args.text_color.into_text_color(),
+            text_color: text_color.into_text_color(),
         };
         let before_report = evaluate_contrast_with_options(&section, &contrast_options);
 
@@ -329,7 +531,7 @@ pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> 
                         effective_blur_radius = radius;
                         blur_reason = "met_target";
                         report = after_report;
-                    } else if args.blur_keep_insufficient {
+                    } else if effective.blur_keep_insufficient {
                         applied_candidate = Some(candidate);
                         blur_applied = true;
                         effective_blur_radius = radius;
@@ -375,7 +577,7 @@ pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> 
                                 met = Some(candidate);
                                 break;
                             }
-                            if args.blur_keep_insufficient {
+                            if effective.blur_keep_insufficient {
                                 let replace = match &best_insufficient {
                                     Some(best) => insufficient_candidate_is_better(
                                         &after_report,
@@ -504,7 +706,7 @@ pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> 
                 "foreground": color_hex(text.color),
                 "mode": text.mode.as_str(),
                 "hue_source": resolved.text_hue_source.as_str(),
-                "prefer": args.text_color.as_str(),
+                "prefer": text_color.as_str(),
                 "pass_rate": json_rounded(text.pass_rate, 4),
                 "min_contrast": json_rounded(text.min_contrast, 2),
                 "fallback_reason": text.fallback_reason,
@@ -555,7 +757,7 @@ pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> 
         area_metadata.insert(result.name.clone(), Value::Object(object));
     }
 
-    if args.preview {
+    if effective.preview {
         for result in &analyzed_areas {
             draw_area_preview_at(
                 &mut wallpaper,
@@ -588,33 +790,36 @@ pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> 
         eprintln!("[airify] save took {:?}", save_start.elapsed());
     }
 
-    // Optional Material Design theme sidecar, quantized from a named area of
-    // the wallpaper so it stays in harmony with the image.
-    let material_theme = if let Some(spec) = &args.gen_theme {
-        let Some((_area, rect)) = resolve_area_rect(&source, spec)?
-        else {
-            return Err(anyhow!(
-                "gen-theme area '{}' is empty or outside the image",
-                spec
-            ));
-        };
-        let section = crop_imm(
-            &source,
-            rect.x as u32,
-            rect.y as u32,
-            rect.width,
-            rect.height,
-        )
-        .to_image();
-        let quantize = kmeans_image_n(&section, 4)
-            .with_context(|| format!("Theme analysis failed for area '{}'", spec))?;
-        let source_color = &quantize.base;
-        let mode = match args.material_mode.to_lowercase().as_str() {
-            "light" => Mode::Light,
-            _ => Mode::Dark,
-        };
-        let theme = generate_theme(source_color, &args.material_variant, mode)?;
-        Some(serde_json::to_value(&theme).context("Failed to serialize material theme")?)
+    // Optional Material Design theme sidecar, quantized from an area of the
+    // wallpaper so it stays in harmony with the image.
+    let material_theme = if let Some(spec) = &effective.gen_theme {
+        match resolve_gen_theme_rect(&source, spec)? {
+            None => None,
+            Some(rect) => {
+                let section = crop_imm(
+                    &source,
+                    rect.x as u32,
+                    rect.y as u32,
+                    rect.width,
+                    rect.height,
+                )
+                .to_image();
+                let quantize = kmeans_image_n(&section, 4)
+                    .with_context(|| format!("Theme analysis failed for area '{}'", spec))?;
+                let source_color = &quantize.base;
+                let material_mode = effective.material_mode.as_deref().unwrap_or("dark");
+                let mode = match material_mode.to_lowercase().as_str() {
+                    "light" => Mode::Light,
+                    _ => Mode::Dark,
+                };
+                let material_variant = effective
+                    .material_variant
+                    .as_deref()
+                    .unwrap_or("tonal_spot");
+                let theme = generate_theme(source_color, material_variant, mode)?;
+                Some(serde_json::to_value(&theme).context("Failed to serialize material theme")?)
+            }
+        }
     } else {
         None
     };

@@ -82,10 +82,10 @@ air-wallpaper() {
 		--area top_center=30%,0,40%,32 \
 		--area top_right=80%,0,20%,32 \
 		--area left=0,30%,32,40% \
-		--gen-theme center=10%,10%,80%,80% \
-		--text-contrast 12.0 \
-		--blur-radius 32 \
-		--blur-keep-insufficient \
-		--feather-width 64 \
+		--text-contrast 7 \
 		--preview
+
+	# --blur-radius 8 \
+	# --blur-keep-insufficient \
+
 }
