@@ -378,26 +378,57 @@ pub fn scale_blur_img_rect(
     bleed_multiplier: f32,
 ) -> Result<RgbaImage> {
     let bleed = (bleed_multiplier * radius as f32) as u32;
-    scale_blur_img_rect_inner(img, rect, bleed, radius, shrink_factor)
+    Ok(scale_blur_img_rect_inner(img, rect, bleed, radius, shrink_factor, 0)?.0)
 }
 
 /// Like `scale_blur_img_rect`, but `radius` is the desired blur radius in final
 /// output pixels rather than in the downscaled blur domain.
+#[allow(dead_code)]
 pub fn scale_blur_img_rect_radius(
     img: &RgbaImage,
     rect: crate::core::dim::Rect,
     radius: u32,
     bleed_multiplier: f32,
 ) -> Result<RgbaImage> {
+    Ok(scale_blur_img_rect_radius_region(img, rect, radius, bleed_multiplier, 0)?.0)
+}
+
+/// Blur `rect` and return the blurred pixels covering `rect` expanded outward
+/// by `pad` pixels (clipped to the image bounds), along with that screen rect.
+/// The original `rect` area is fully blurred and sits at its original position
+/// inside the returned image.
+pub fn scale_blur_img_rect_radius_region(
+    img: &RgbaImage,
+    rect: crate::core::dim::Rect,
+    radius: u32,
+    bleed_multiplier: f32,
+    pad: u32,
+) -> Result<(RgbaImage, crate::core::dim::Rect)> {
     if radius == 0 {
-        return Ok(image::imageops::crop_imm(
+        let x0 = (rect.x - pad as i32).max(0);
+        let y0 = (rect.y - pad as i32).max(0);
+        let x1 = (rect.x + rect.width as i32 + pad as i32).min(img.width() as i32);
+        let y1 = (rect.y + rect.height as i32 + pad as i32).min(img.height() as i32);
+        if x1 <= x0 || y1 <= y0 {
+            return Err(anyhow::anyhow!("expanded crop is empty"));
+        }
+        let out = image::imageops::crop_imm(
             img,
-            rect.x.max(0) as u32,
-            rect.y.max(0) as u32,
-            rect.width,
-            rect.height,
+            x0 as u32,
+            y0 as u32,
+            (x1 - x0) as u32,
+            (y1 - y0) as u32,
         )
-        .to_image());
+        .to_image();
+        return Ok((
+            out,
+            crate::core::dim::Rect {
+                x: x0,
+                y: y0,
+                width: (x1 - x0) as u32,
+                height: (y1 - y0) as u32,
+            },
+        ));
     }
     let shrink_factor = if radius >= 8 {
         4
@@ -407,8 +438,8 @@ pub fn scale_blur_img_rect_radius(
         1
     };
     let blur_radius = radius.div_ceil(shrink_factor).max(1);
-    let bleed = (bleed_multiplier * radius as f32).ceil() as u32;
-    scale_blur_img_rect_inner(img, rect, bleed, blur_radius, shrink_factor)
+    let bleed = ((bleed_multiplier * radius as f32).ceil() as u32).max(pad);
+    scale_blur_img_rect_inner(img, rect, bleed, blur_radius, shrink_factor, pad)
 }
 
 fn scale_blur_img_rect_inner(
@@ -417,7 +448,8 @@ fn scale_blur_img_rect_inner(
     bleed: u32,
     radius: u32,
     shrink_factor: u32,
-) -> Result<RgbaImage> {
+    pad: u32,
+) -> Result<(RgbaImage, crate::core::dim::Rect)> {
     let desired_w = rect.width.saturating_add(2 * bleed);
     let desired_h = rect.height.saturating_add(2 * bleed);
 
@@ -440,32 +472,50 @@ fn scale_blur_img_rect_inner(
     // Crop the RgbaImage directly without DynamicImage wrapping
     let expanded = image::imageops::crop_imm(img, exp_x, exp_y, exp_w, exp_h).to_image();
 
+    let pad_x = desired_w.saturating_sub(exp_w);
+    let pad_y = desired_h.saturating_sub(exp_h);
+
     // If expanded already contains full desired bleed, just blur it.
-    let blurred_expanded = if exp_w == desired_w && exp_h == desired_h {
+    let blurred_expanded = if pad_x == 0 && pad_y == 0 {
         scale_blur(expanded, radius, shrink_factor)?
     } else {
         // Need to mirror-pad the missing pixels so blur has enough neighborhood
-        let pad_x = desired_w.saturating_sub(exp_w);
-        let pad_y = desired_h.saturating_sub(exp_h);
         let padded = extend_mirror_img(&expanded, pad_x, pad_y)?;
         scale_blur(padded, radius, shrink_factor)?
     };
 
-    // Compute final crop offset inside blurred_expanded
-    let offset_x = (rect.x - exp_x_i) as u32 + ((desired_w.saturating_sub(exp_w)) / 2);
-    let offset_y = (rect.y - exp_y_i) as u32 + ((desired_h.saturating_sub(exp_h)) / 2);
+    // The padded image starts at this screen coordinate.
+    let origin_x = exp_x_i - (pad_x / 2) as i32;
+    let origin_y = exp_y_i - (pad_y / 2) as i32;
 
-    // Final crop to desired rect size
-    let cropped = image::imageops::crop_imm(
-        &blurred_expanded,
-        offset_x,
-        offset_y,
-        rect.width,
-        rect.height,
-    )
-    .to_image();
+    let out_x0 = (rect.x - pad as i32).max(0).max(origin_x);
+    let out_y0 = (rect.y - pad as i32).max(0).max(origin_y);
+    let out_x1 = (rect.x + rect.width as i32 + pad as i32)
+        .min(img.width() as i32)
+        .min(origin_x + blurred_expanded.width() as i32);
+    let out_y1 = (rect.y + rect.height as i32 + pad as i32)
+        .min(img.height() as i32)
+        .min(origin_y + blurred_expanded.height() as i32);
+    if out_x1 <= out_x0 || out_y1 <= out_y0 {
+        return Err(anyhow::anyhow!("expanded crop is empty"));
+    }
 
-    Ok(cropped)
+    let local_x = (out_x0 - origin_x) as u32;
+    let local_y = (out_y0 - origin_y) as u32;
+    let out_w = (out_x1 - out_x0) as u32;
+    let out_h = (out_y1 - out_y0) as u32;
+    let cropped = image::imageops::crop_imm(&blurred_expanded, local_x, local_y, out_w, out_h)
+        .to_image();
+
+    Ok((
+        cropped,
+        crate::core::dim::Rect {
+            x: out_x0,
+            y: out_y0,
+            width: out_w,
+            height: out_h,
+        },
+    ))
 }
 
 /// Apply a solid tint color over an RGBA image buffer in place.

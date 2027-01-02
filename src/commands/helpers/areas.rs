@@ -256,6 +256,70 @@ pub fn composite_rect(
     Ok(any_visible)
 }
 
+/// Blend a blurred region into `output`, keeping the original `area` fully
+/// blurred and fading outward over `feather_width` pixels beyond its edges.
+/// `processed` covers `processed_rect` in screen coordinates.
+pub fn composite_blurred_rect(
+    output: &mut RgbaImage,
+    area: Rect,
+    processed: &RgbaImage,
+    processed_rect: Rect,
+    feather_width: u32,
+) -> Result<bool> {
+    if processed.width() != processed_rect.width
+        || processed.height() != processed_rect.height
+    {
+        return Err(anyhow!("Processed blur region does not match its rect"));
+    }
+
+    fn outward_distance(coord: i32, start: i32, len: u32) -> f32 {
+        let end = start + len as i32;
+        if coord < start {
+            (start - coord) as f32
+        } else if coord >= end {
+            (coord - end + 1) as f32
+        } else {
+            0.0
+        }
+    }
+
+    let feather = feather_width as f32;
+    let mut any_visible = false;
+    for local_y in 0..processed.height() {
+        let screen_y = processed_rect.y + local_y as i32;
+        if screen_y < 0 || screen_y >= output.height() as i32 {
+            continue;
+        }
+        let dy = outward_distance(screen_y, area.y, area.height);
+        for local_x in 0..processed.width() {
+            let screen_x = processed_rect.x + local_x as i32;
+            if screen_x < 0 || screen_x >= output.width() as i32 {
+                continue;
+            }
+            let dx = outward_distance(screen_x, area.x, area.width);
+            let mask = if feather <= 0.0 {
+                if dx == 0.0 && dy == 0.0 { 1.0 } else { 0.0 }
+            } else {
+                let distance = (dx * dx + dy * dy).sqrt();
+                (1.0 - distance / feather).clamp(0.0, 1.0)
+            };
+            if mask <= 0.0 {
+                continue;
+            }
+            any_visible = true;
+            let processed_pixel = processed.get_pixel(local_x, local_y);
+            let output_pixel = output.get_pixel_mut(screen_x as u32, screen_y as u32);
+            for channel in 0..4 {
+                output_pixel[channel] = (processed_pixel[channel] as f32 * mask
+                    + output_pixel[channel] as f32 * (1.0 - mask))
+                    .round() as u8;
+            }
+        }
+    }
+
+    Ok(any_visible)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -401,6 +465,33 @@ mod tests {
         let mut output = source.clone();
         composite_area(&source, &mut output, &area, &opts).unwrap();
         assert_eq!(output.dimensions(), (2, 2));
+    }
+
+    #[test]
+    fn blurred_composite_feathers_outward_and_clips() {
+        let mut output = RgbaImage::from_pixel(8, 8, Rgba([0, 0, 0, 255]));
+        let processed = RgbaImage::from_pixel(8, 8, Rgba([255, 255, 255, 255]));
+        let area = Rect {
+            x: 2,
+            y: 2,
+            width: 4,
+            height: 4,
+        };
+        let processed_rect = Rect {
+            x: 0,
+            y: 0,
+            width: 8,
+            height: 8,
+        };
+        assert!(
+            composite_blurred_rect(&mut output, area, &processed, processed_rect, 2).unwrap()
+        );
+        assert_eq!(output.get_pixel(4, 4)[0], 255);
+        assert_eq!(output.get_pixel(1, 4)[0], 128);
+        let corner = output.get_pixel(1, 1)[0];
+        assert!(corner > 0 && corner < 128, "corner feather was {corner}");
+        assert_eq!(output.get_pixel(0, 4)[0], 0);
+        assert_eq!(output.get_pixel(0, 0)[0], 0);
     }
 
     #[test]

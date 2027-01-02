@@ -6,9 +6,10 @@ use image::{Rgba, RgbaImage};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use tempfile::TempDir;
-use walrus::commands::airify::{AirifyArgs, run_airify};
+use clap::CommandFactory;
+use walrus::commands::airify::{AirifyArgs, TextColorArg, run_airify};
 use walrus::commands::helpers::{
-    ContrastOptions, auto_blur_radius, blend_scrim_in_place, evaluate_contrast,
+    ContrastOptions, TextColor, auto_blur_steps, blend_scrim_in_place, evaluate_contrast,
     evaluate_contrast_with_options, evaluate_text_color,
 };
 use walrus::config::{AirPreset, Noise, ResolvedAirConfig, TextHueSource};
@@ -80,6 +81,9 @@ fn args(input: &std::path::Path) -> AirifyArgs {
         blur_radius: None,
         feather_width: None,
         preset: None,
+        blur_keep_insufficient: false,
+        text_color: TextColorArg::Tonal,
+        text_contrast: None,
         preview: false,
     }
 }
@@ -224,7 +228,7 @@ fn assert_metadata_text_works(wallpaper: &RgbaImage, area: &Value) {
             assert!([color == [0, 0, 0], color == [255, 255, 255]].contains(&true));
             assert!(matches!(
                 reason,
-                Some("low_seed_chroma" | "same_hue_unattainable")
+                Some("low_seed_chroma" | "same_hue_unattainable" | "black_white_preferred")
             ));
         }
         other => panic!("unknown text mode {other}"),
@@ -384,9 +388,9 @@ fn air_textured_pattern_blurs_when_blur_meets_target() {
     let area = &metadata["areas"]["top"];
     assert!(area["blur_applied"].as_bool().unwrap());
     assert!(area["processed"].as_bool().unwrap());
-    assert_eq!(area["blur_radius"].as_u64().unwrap(), 8);
+    assert_eq!(area["blur_radius"].as_u64().unwrap(), 2);
     assert_eq!(area["blur_reason"].as_str().unwrap(), "met_target");
-    assert_eq!(area["feather_width"].as_u64().unwrap(), 8);
+    assert_eq!(area["feather_width"].as_u64().unwrap(), 4);
     assert!(
         area["contrast"]["dark_text"]["pass_rate"]
             .as_f64()
@@ -420,6 +424,144 @@ fn air_blur_discarded_when_it_fails_target_contrast() {
 }
 
 #[test]
+fn air_blur_keep_insufficient_keeps_best_partial_blur() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let output = tmp.path().join("wallpaper.png");
+    let source = stripe_pattern();
+    source.save(&input).unwrap();
+    let config = resolved(&output, (128, 32), vec!["top=0,0,100%,100%".to_string()]);
+    let mut air_args = args(&input);
+    air_args.blur_keep_insufficient = true;
+
+    run_airify(air_args, &config).unwrap();
+
+    let wallpaper = image::open(&output).unwrap().to_rgba8();
+    assert!(
+        wallpaper
+            .pixels()
+            .zip(source.pixels())
+            .any(|(left, right)| left != right),
+        "kept blur should alter pixels"
+    );
+    let metadata = read_metadata(&output);
+    let area = &metadata["areas"]["top"];
+    assert!(area["blur_applied"].as_bool().unwrap());
+    assert_eq!(area["blur_reason"].as_str().unwrap(), "blur_insufficient");
+    assert!(area["blur_radius"].as_u64().unwrap() > 0);
+    assert!(area["text"]["should_use_scrim"].as_bool().unwrap());
+    assert!(area["text"]["scrim"]["alpha"].as_f64().unwrap() > 0.0);
+}
+
+#[test]
+fn air_text_color_black_white_skips_tonal_text() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let output = tmp.path().join("wallpaper.png");
+    let source = RgbaImage::from_pixel(128, 32, Rgba([205, 222, 240, 255]));
+    source.save(&input).unwrap();
+    let config = resolved(&output, (128, 32), vec!["sky=0,0,100%,100%".to_string()]);
+    let mut air_args = args(&input);
+    air_args.text_color = TextColorArg::BlackWhite;
+
+    run_airify(air_args, &config).unwrap();
+
+    let wallpaper = image::open(&output).unwrap().to_rgba8();
+    let metadata = read_metadata(&output);
+    let area = &metadata["areas"]["sky"];
+    assert_eq!(area["text"]["mode"].as_str().unwrap(), "fallback_bw");
+    assert_eq!(
+        area["text"]["fallback_reason"].as_str().unwrap(),
+        "black_white_preferred"
+    );
+    assert_eq!(area["text"]["prefer"].as_str().unwrap(), "black_white");
+    assert!(matches!(
+        area["text"]["foreground"].as_str(),
+        Some("#000000" | "#FFFFFF")
+    ));
+    assert_metadata_text_and_scrims_work(&wallpaper, area);
+}
+
+#[test]
+fn air_new_flags_parse_from_cli() {
+    let cli = <PreviewCli as clap::Parser>::try_parse_from([
+        "walrus",
+        "input.png",
+        "--blur-keep-insufficient",
+        "--text-color",
+        "black_white",
+        "--text-contrast",
+        "4.5",
+    ])
+    .unwrap();
+    assert!(cli.air.blur_keep_insufficient);
+    assert_eq!(cli.air.text_color, TextColorArg::BlackWhite);
+    assert_eq!(cli.air.text_contrast, Some(4.5));
+}
+
+#[test]
+fn air_cli_groups_options_and_documents_wcag_contrast() {
+    let mut command = <PreviewCli as CommandFactory>::command();
+    let help = command.render_long_help().to_string();
+    assert!(help.contains("Wallpaper options:"));
+    assert!(help.contains("Blur options:"));
+    assert!(help.contains("Text options:"));
+    assert!(help.contains("Material theme options:"));
+    assert!(help.contains("Diagnostics:"));
+    assert!(help.contains("--text-color <TEXT_COLOR>"));
+    assert!(help.contains("--text-contrast <WCAG_RATIO>"));
+    assert!(help.contains("WCAG"));
+    assert!(!help.contains("--scrim-text"));
+}
+
+#[test]
+fn air_text_contrast_cli_overrides_config() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let output = tmp.path().join("wallpaper.png");
+    let source = RgbaImage::from_pixel(128, 32, Rgba([205, 222, 240, 255]));
+    source.save(&input).unwrap();
+    let config = resolved(&output, (128, 32), vec!["sky=0,0,100%,100%".to_string()]);
+    assert_eq!(config.text_contrast, 7.0);
+    let mut air_args = args(&input);
+    air_args.text_contrast = Some(4.5);
+
+    run_airify(air_args, &config).unwrap();
+
+    let metadata = read_metadata(&output);
+    let area = &metadata["areas"]["sky"];
+    assert_eq!(area["contrast"]["target"].as_f64().unwrap(), 4.5);
+    let foreground = parse_hex_color(area["text"]["foreground"].as_str().unwrap());
+    let crop = area_crop(&image::open(&output).unwrap().to_rgba8(), &area["rect"]);
+    let actual = evaluate_text_color(&crop, foreground, 4.5);
+    assert!(actual.pass_rate + 1e-6 >= 0.9);
+}
+
+#[test]
+fn air_text_contrast_rejects_invalid_wcag_ratio() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let output = tmp.path().join("wallpaper.png");
+    RgbaImage::from_pixel(32, 32, Rgba([205, 222, 240, 255]))
+        .save(&input)
+        .unwrap();
+    let config = resolved(&output, (32, 32), vec!["top=0,0,100%,100%".to_string()]);
+    let mut air_args = args(&input);
+    air_args.text_contrast = Some(22.0);
+    let err = run_airify(air_args, &config).unwrap_err();
+    assert!(err.to_string().contains("WCAG"), "unexpected error: {err}");
+    assert!(
+        <PreviewCli as clap::Parser>::try_parse_from([
+            "walrus",
+            "input.png",
+            "--text-contrast",
+            "0.5",
+        ])
+        .is_err()
+    );
+}
+
+#[test]
 fn air_metadata_built_from_single_pass_not_final_wallpaper() {
     // Blur is kept (band cell means pulled above the threshold), then noise
     // is applied to the composited crop, so final wallpaper pixels differ
@@ -444,7 +586,7 @@ fn air_metadata_built_from_single_pass_not_final_wallpaper() {
     assert!(area["blur_applied"].as_bool().unwrap());
     assert_eq!(area["blur_reason"].as_str().unwrap(), "met_target");
     let radius = area["blur_radius"].as_u64().unwrap() as u32;
-    assert_eq!(radius, auto_blur_radius(128, 32));
+    assert!(auto_blur_steps(128, 32).contains(&radius));
 
     // Expected report: the pure blurred crop (noise excluded).
     let rect = Rect {
@@ -459,6 +601,7 @@ fn air_metadata_built_from_single_pass_not_final_wallpaper() {
         &ContrastOptions {
             target_contrast: 7.0,
             hue_seed: None,
+            text_color: TextColor::Tonal,
         },
     );
     let expected = (report.text.min_contrast as f64 * 100.0).round() / 100.0;
@@ -798,6 +941,45 @@ fn air_composites_multiple_areas_in_order() {
 }
 
 #[test]
+fn air_blur_feathers_outward_beyond_area() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let output = tmp.path().join("wallpaper.png");
+    let source = varied_image();
+    source.save(&input).unwrap();
+    let mut config = resolved(&output, (128, 32), vec!["mid=32,8,64,16".to_string()]);
+    config.text_contrast = 1.0;
+    let mut air_args = args(&input);
+    air_args.blur_radius = Some(4);
+
+    run_airify(air_args, &config).unwrap();
+
+    let wallpaper = image::open(&output).unwrap().to_rgba8();
+    let metadata = read_metadata(&output);
+    let area = &metadata["areas"]["mid"];
+    assert!(area["blur_applied"].as_bool().unwrap());
+    assert_eq!(area["blur_radius"].as_u64().unwrap(), 4);
+    assert_eq!(area["feather_width"].as_u64().unwrap(), 8);
+
+    let changed: Vec<(u32, u32)> = wallpaper
+        .enumerate_pixels()
+        .filter_map(|(x, y, pixel)| (pixel != source.get_pixel(x, y)).then_some((x, y)))
+        .collect();
+    assert!(!changed.is_empty());
+    // Blur extends outside the requested 32..96 x 8..24 area into the feather halo.
+    assert!(
+        changed
+            .iter()
+            .any(|&(x, y)| !(32..96).contains(&x) || !(8..24).contains(&y)),
+        "blur did not feather beyond the area rectangle"
+    );
+    // Far outside the 8px feather halo remains untouched.
+    assert!(changed.iter().all(|&(x, y)| {
+        (24..104).contains(&x) && (0..32).contains(&y)
+    }));
+}
+
+#[test]
 fn air_preview_draws_centered_glyphs() {
     let tmp = TempDir::new().unwrap();
     let input = tmp.path().join("input.png");
@@ -858,6 +1040,55 @@ fn air_preview_draws_centered_glyphs() {
     assert!(
         min_x >= 3 && max_x <= 28,
         "bitmap text span {min_x}..{max_x} not centered"
+    );
+}
+
+#[test]
+fn air_preview_uses_recommended_text_foreground_color() {
+    let tmp = TempDir::new().unwrap();
+    let input = tmp.path().join("input.png");
+    let plain_output = tmp.path().join("plain.png");
+    let preview_output = tmp.path().join("preview.png");
+    let source = RgbaImage::from_pixel(128, 32, Rgba([205, 222, 240, 255]));
+    source.save(&input).unwrap();
+    let plain_config = resolved(
+        &plain_output,
+        (128, 32),
+        vec!["sky=0,0,100%,100%".to_string()],
+    );
+    let preview_config = resolved(
+        &preview_output,
+        (128, 32),
+        vec!["sky=0,0,100%,100%".to_string()],
+    );
+
+    run_airify(args(&input), &plain_config).unwrap();
+    let mut preview_args = args(&input);
+    preview_args.preview = true;
+    run_airify(preview_args, &preview_config).unwrap();
+
+    let metadata = read_metadata(&preview_output);
+    let area = &metadata["areas"]["sky"];
+    assert_eq!(area["text"]["mode"].as_str().unwrap(), "same_hue");
+    let foreground = parse_hex_color(area["text"]["foreground"].as_str().unwrap());
+    assert_ne!(foreground, [0, 0, 0]);
+    assert_ne!(foreground, [255, 255, 255]);
+
+    let plain = image::open(&plain_output).unwrap().to_rgba8();
+    let preview = image::open(&preview_output).unwrap().to_rgba8();
+    let changed: Vec<_> = preview
+        .pixels()
+        .zip(plain.pixels())
+        .filter(|(preview_pixel, plain_pixel)| preview_pixel != plain_pixel)
+        .map(|(preview_pixel, _)| preview_pixel.0)
+        .collect();
+    assert!(!changed.is_empty());
+    assert!(
+        changed
+            .iter()
+            .all(|pixel| pixel == &[foreground[0], foreground[1], foreground[2], 255]),
+        "preview pixels should all use foreground {}",
+        area["text"]["foreground"].as_str().unwrap()
     );
 }
 

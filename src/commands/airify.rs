@@ -3,13 +3,13 @@
 
 use crate::commands::gen_material::{generate_theme, Mode};
 use crate::commands::helpers::{
-    ContrastOptions, ContrastReport, QuantizeResult, TextHue, auto_blur_radius, auto_feather_width,
-    composite_rect, draw_area_preview_at, evaluate_contrast_with_options, kmeans_image_n,
-    resolve_area_rect,
+    ContrastOptions, ContrastReport, QuantizeResult, TextColor, TextHue, auto_blur_steps,
+    auto_feather_width, composite_blurred_rect, draw_area_preview_at,
+    evaluate_contrast_with_options, kmeans_image_n, resolve_area_rect,
 };
 use crate::config::{ResolvedAirConfig, TextHueSource};
 use crate::core::dim::{Rect, Resolution};
-use crate::core::image::{self as core_image, noise_in_place, scale_blur_img_rect_radius};
+use crate::core::image::{self as core_image, noise_in_place, scale_blur_img_rect_radius_region};
 use anyhow::{Context, Result, anyhow};
 use clap::Args;
 use image::{imageops::crop_imm, ImageFormat, RgbaImage};
@@ -17,56 +17,121 @@ use serde_json::{Map, Value, json};
 use std::path::Path;
 use std::time::Instant;
 
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextColorArg {
+    /// Use a tonal color derived from the area palette, falling back to black/white
+    #[value(name = "tonal", alias = "hue")]
+    Tonal,
+    /// Always use high-contrast black or white text
+    #[value(name = "black_white", alias = "bw")]
+    BlackWhite,
+}
+
+impl TextColorArg {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Tonal => "tonal",
+            Self::BlackWhite => "black_white",
+        }
+    }
+
+    fn into_text_color(self) -> TextColor {
+        match self {
+            Self::Tonal => TextColor::Tonal,
+            Self::BlackWhite => TextColor::BlackWhite,
+        }
+    }
+}
+
+fn validate_wcag_contrast(ratio: f32) -> Result<f32, String> {
+    if ratio.is_finite() && (1.0..=21.0).contains(&ratio) {
+        Ok(ratio)
+    } else {
+        Err(format!(
+            "text contrast must be a WCAG ratio between 1.0 and 21.0 (got {ratio})"
+        ))
+    }
+}
+
+fn parse_wcag_contrast(value: &str) -> Result<f32, String> {
+    let ratio = value
+        .parse::<f32>()
+        .map_err(|_| format!("invalid WCAG contrast ratio: {value:?}"))?;
+    validate_wcag_contrast(ratio)
+}
+
 #[derive(Args, Clone, Debug)]
 pub struct AirifyArgs {
     /// Source image path
     pub input: String,
 
     /// Output wallpaper path (overrides config)
-    #[arg(long)]
+    #[arg(long, help_heading = "Wallpaper options")]
     pub output: Option<String>,
 
     /// Target size "WxH" (overrides config)
-    #[arg(long)]
+    #[arg(long, help_heading = "Wallpaper options")]
     pub size: Option<String>,
 
     /// Named area spec: name=x,y,width,height (repeatable)
-    #[arg(long)]
+    #[arg(long, help_heading = "Wallpaper options")]
     pub area: Vec<String>,
+
+    /// Manual blur radius in final output pixels (0 disables blur)
+    #[arg(long, help_heading = "Blur options")]
+    pub blur_radius: Option<u32>,
+
+    /// Feather width extending outward from blurred areas (defaults to 2x blur radius)
+    #[arg(long, help_heading = "Blur options")]
+    pub feather_width: Option<u32>,
+
+    /// Named manual override preset for blur and feather
+    #[arg(long, help_heading = "Blur options")]
+    pub preset: Option<String>,
+
+    /// Keep the best blur attempt even when it still fails the contrast target
+    #[arg(long, help_heading = "Blur options")]
+    pub blur_keep_insufficient: bool,
+
+    /// Recommended foreground color strategy (tonal or black_white)
+    #[arg(
+        long,
+        value_enum,
+        default_value = "tonal",
+        help_heading = "Text options"
+    )]
+    pub text_color: TextColorArg,
+
+    /// Minimum WCAG contrast ratio (1.0-21.0; defaults to air.text_contrast, usually 7.0)
+    #[arg(
+        long,
+        value_name = "WCAG_RATIO",
+        value_parser = parse_wcag_contrast,
+        help_heading = "Text options"
+    )]
+    pub text_contrast: Option<f32>,
 
     /// Generate a Material Design theme from this area (same `x,y,w,h` parser
     /// as `--area`) and append it to the sidecar JSON. Dimensions are required.
-    #[arg(long)]
+    #[arg(long, help_heading = "Material theme options")]
     pub gen_theme: Option<String>,
 
     /// Material Design scheme variant (tonal_spot, vibrant, expressive,
     /// content, neutral, monochrome, fidelity, fruit_salad, rainbow)
-    #[arg(long, default_value = "tonal_spot")]
+    #[arg(long, default_value = "tonal_spot", help_heading = "Material theme options")]
     pub material_variant: String,
 
     /// Material Design theme mode (light or dark)
-    #[arg(long, default_value = "dark")]
+    #[arg(long, default_value = "dark", help_heading = "Material theme options")]
     pub material_mode: String,
+
+    /// Draw area-name preview glyphs using the recommended foreground color
+    #[arg(long, help_heading = "Diagnostics")]
+    pub preview: bool,
 
     /// Deprecated legacy flag; entropy gating has been replaced by contrast analysis
     #[arg(long = "entropy-threshold", hide = true)]
     pub entropy_threshold: Option<f32>,
-
-    /// Manual blur radius in final output pixels (0 disables blur)
-    #[arg(long)]
-    pub blur_radius: Option<u32>,
-
-    /// Feather width for processed area boundaries
-    #[arg(long)]
-    pub feather_width: Option<u32>,
-
-    /// Named manual override preset for blur and feather
-    #[arg(long)]
-    pub preset: Option<String>,
-
-    /// Draw area-name preview glyphs for visual inspection
-    #[arg(long)]
-    pub preview: bool,
 }
 
 fn apply_noise_if_configured(processed: &mut RgbaImage, resolved: &ResolvedAirConfig) {
@@ -110,6 +175,60 @@ struct AirAreaResult {
     report: ContrastReport,
 }
 
+struct BlurCandidate {
+    radius: u32,
+    feather: u32,
+    image: RgbaImage,
+    rect: Rect,
+    report: ContrastReport,
+}
+
+fn blur_candidate(
+    source: &RgbaImage,
+    rect: Rect,
+    radius: u32,
+    feather: u32,
+    contrast_options: &ContrastOptions,
+) -> Result<BlurCandidate> {
+    let (image, blur_rect) =
+        scale_blur_img_rect_radius_region(source, rect, radius, 1.5, feather)?;
+    let offset_x = (rect.x - blur_rect.x) as u32;
+    let offset_y = (rect.y - blur_rect.y) as u32;
+    let evaluation_crop =
+        image::imageops::crop_imm(&image, offset_x, offset_y, rect.width, rect.height)
+            .to_image();
+    let report = evaluate_contrast_with_options(&evaluation_crop, contrast_options);
+    Ok(BlurCandidate {
+        radius,
+        feather,
+        image,
+        rect: blur_rect,
+        report,
+    })
+}
+
+fn insufficient_candidate_is_better(
+    candidate: &ContrastReport,
+    candidate_radius: u32,
+    best: &ContrastReport,
+    best_radius: u32,
+) -> bool {
+    const EPSILON: f32 = 1e-4;
+    if candidate.text.pass_rate > best.text.pass_rate + EPSILON {
+        return true;
+    }
+    if candidate.text.pass_rate + EPSILON < best.text.pass_rate {
+        return false;
+    }
+    if candidate.text.scrim.alpha + EPSILON < best.text.scrim.alpha {
+        return true;
+    }
+    if candidate.text.scrim.alpha > best.text.scrim.alpha + EPSILON {
+        return false;
+    }
+    candidate_radius < best_radius
+}
+
 pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> {
     let debug = std::env::var("WALRUS_DEBUG").is_ok();
     let total_start = Instant::now();
@@ -127,6 +246,10 @@ pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> 
         resolved.areas.clone()
     } else {
         args.area.clone()
+    };
+    let text_contrast = match args.text_contrast {
+        Some(ratio) => validate_wcag_contrast(ratio).map_err(|message| anyhow!(message))?,
+        None => resolved.text_contrast,
     };
 
     let resize_start = Instant::now();
@@ -175,12 +298,13 @@ pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> 
             .with_context(|| format!("Analysis failed for area {}", area.name))?;
         let hue_seed = TextHue::from_hex(seed_hex_for_source(&quantize, resolved.text_hue_source));
         let contrast_options = ContrastOptions {
-            target_contrast: resolved.text_contrast,
+            target_contrast: text_contrast,
             hue_seed: hue_seed.as_ref(),
+            text_color: args.text_color.into_text_color(),
         };
         let before_report = evaluate_contrast_with_options(&section, &contrast_options);
 
-        let mut processed_crop: Option<RgbaImage> = None;
+        let mut applied_candidate: Option<BlurCandidate> = None;
         let mut blur_applied = false;
         let mut effective_blur_radius = 0_u32;
         let blur_reason;
@@ -193,14 +317,23 @@ pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> 
             }
             Some(radius) => {
                 if rect.width > 1 && rect.height > 1 {
-                    let blurred = scale_blur_img_rect_radius(&source, rect, radius, 1.5)?;
-                    let after_report =
-                        evaluate_contrast_with_options(&blurred, &contrast_options);
+                    let feather = manual_feather_width.unwrap_or_else(|| {
+                        auto_feather_width(rect.width, rect.height, radius)
+                    });
+                    let candidate =
+                        blur_candidate(&source, rect, radius, feather, &contrast_options)?;
+                    let after_report = candidate.report;
                     if after_report.is_legible() {
-                        processed_crop = Some(blurred);
+                        applied_candidate = Some(candidate);
                         blur_applied = true;
                         effective_blur_radius = radius;
                         blur_reason = "met_target";
+                        report = after_report;
+                    } else if args.blur_keep_insufficient {
+                        applied_candidate = Some(candidate);
+                        blur_applied = true;
+                        effective_blur_radius = radius;
+                        blur_reason = "blur_insufficient";
                         report = after_report;
                     } else {
                         blur_reason = "blur_insufficient";
@@ -215,21 +348,60 @@ pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> 
                 if before_report.is_legible() {
                     blur_reason = "already_legible";
                     report = before_report;
+                } else if rect.width <= 1 || rect.height <= 1 {
+                    blur_reason = "no_candidate";
+                    report = before_report;
                 } else {
-                    let radius = auto_blur_radius(rect.width, rect.height);
-                    if radius == 0 || rect.width <= 1 || rect.height <= 1 {
+                    let steps = auto_blur_steps(rect.width, rect.height);
+                    if steps.is_empty() {
                         blur_reason = "no_candidate";
                         report = before_report;
                     } else {
-                        let blurred = scale_blur_img_rect_radius(&source, rect, radius, 1.5)?;
-                        let after_report =
-                            evaluate_contrast_with_options(&blurred, &contrast_options);
-                        if after_report.is_legible() {
-                            processed_crop = Some(blurred);
+                        let mut met: Option<BlurCandidate> = None;
+                        let mut best_insufficient: Option<BlurCandidate> = None;
+                        for radius in steps {
+                            let feather = manual_feather_width.unwrap_or_else(|| {
+                                auto_feather_width(rect.width, rect.height, radius)
+                            });
+                            let candidate = blur_candidate(
+                                &source,
+                                rect,
+                                radius,
+                                feather,
+                                &contrast_options,
+                            )?;
+                            let after_report = candidate.report;
+                            if after_report.is_legible() {
+                                met = Some(candidate);
+                                break;
+                            }
+                            if args.blur_keep_insufficient {
+                                let replace = match &best_insufficient {
+                                    Some(best) => insufficient_candidate_is_better(
+                                        &after_report,
+                                        radius,
+                                        &best.report,
+                                        best.radius,
+                                    ),
+                                    None => true,
+                                };
+                                if replace {
+                                    best_insufficient = Some(candidate);
+                                }
+                            }
+                        }
+                        if let Some(candidate) = met {
+                            effective_blur_radius = candidate.radius;
+                            report = candidate.report;
+                            applied_candidate = Some(candidate);
                             blur_applied = true;
-                            effective_blur_radius = radius;
                             blur_reason = "met_target";
-                            report = after_report;
+                        } else if let Some(candidate) = best_insufficient {
+                            effective_blur_radius = candidate.radius;
+                            report = candidate.report;
+                            applied_candidate = Some(candidate);
+                            blur_applied = true;
+                            blur_reason = "blur_insufficient";
                         } else {
                             blur_reason = "blur_insufficient";
                             report = before_report;
@@ -239,19 +411,15 @@ pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> 
             }
         }
 
-        let feather_width = if blur_applied {
-            let effective_feather = manual_feather_width.unwrap_or_else(|| {
-                auto_feather_width(rect.width, rect.height, effective_blur_radius)
-            });
-            let mut processed =
-                processed_crop.expect("blur_applied implies a processed crop is available");
+        let feather_width = if let Some(candidate) = applied_candidate {
+            let effective_feather = candidate.feather;
+            let mut processed = candidate.image;
             apply_noise_if_configured(&mut processed, resolved);
-            composite_rect(
+            composite_blurred_rect(
                 &mut wallpaper,
-                source.width(),
-                source.height(),
                 rect,
                 &processed,
+                candidate.rect,
                 effective_feather,
             )?;
             effective_feather
@@ -336,6 +504,7 @@ pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> 
                 "foreground": color_hex(text.color),
                 "mode": text.mode.as_str(),
                 "hue_source": resolved.text_hue_source.as_str(),
+                "prefer": args.text_color.as_str(),
                 "pass_rate": json_rounded(text.pass_rate, 4),
                 "min_contrast": json_rounded(text.min_contrast, 2),
                 "fallback_reason": text.fallback_reason,
@@ -388,7 +557,12 @@ pub fn run_airify(args: AirifyArgs, resolved: &ResolvedAirConfig) -> Result<()> 
 
     if args.preview {
         for result in &analyzed_areas {
-            draw_area_preview_at(&mut wallpaper, &result.name, result.rect);
+            draw_area_preview_at(
+                &mut wallpaper,
+                &result.name,
+                result.rect,
+                result.report.text.color,
+            );
         }
     }
 

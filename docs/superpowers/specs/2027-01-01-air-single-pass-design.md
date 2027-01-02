@@ -56,7 +56,8 @@ This design streamlines the current `air` so that:
 - Hue seed source is user-configurable (`text_hue_source`:
   base/primary/secondary/tertiary).
 - Multiple areas composite in order; later areas over earlier ones.
-- Feathering respects screen edges (no feather bleed at image boundaries).
+- Feathering fades the blur outward beyond the area boundary and respects
+  screen edges (no feather bleed at image boundaries).
 - Output alpha forced to 255 on all pixels.
 
 ## Approaches considered

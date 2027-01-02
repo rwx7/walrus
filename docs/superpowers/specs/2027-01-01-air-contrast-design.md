@@ -89,8 +89,9 @@ Per area:
   `blur_radius` and `feather_width`; old preset `entropy_threshold` fields are
   ignored for compatibility.
 - `--blur-radius` overrides automatic blur (`0` disables blur).
-- `--feather-width` overrides automatic feather (default `min(radius,
-  thickness / 2)` when blur is applied).
+- `--feather-width` overrides automatic feather (default is 2x the blur radius
+  when blur is applied; the feather fades outward beyond the area and is
+  clipped at screen edges).
 - Legacy `air.blur_radius`, `air.feather_width`, and `air.entropy_threshold`
   config fields remain accepted. `metasize` continues using the shared region
   analysis and scrim compositing unchanged.

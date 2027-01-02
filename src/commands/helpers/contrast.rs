@@ -170,11 +170,22 @@ impl TextHue {
     }
 }
 
+/// Which text color strategy to use for the recommended foreground color.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TextColor {
+    /// Choose a tonal variant of the area palette hue, falling back to black/white.
+    #[default]
+    Tonal,
+    /// Always use a high-contrast black/white text color.
+    BlackWhite,
+}
+
 /// Options controlling contrast evaluation.
 #[derive(Debug, Clone, Copy)]
 pub struct ContrastOptions<'a> {
     pub target_contrast: f32,
     pub hue_seed: Option<&'a TextHue>,
+    pub text_color: TextColor,
 }
 
 impl Default for ContrastOptions<'_> {
@@ -182,6 +193,7 @@ impl Default for ContrastOptions<'_> {
         Self {
             target_contrast: DEFAULT_TEXT_CONTRAST,
             hue_seed: None,
+            text_color: TextColor::Tonal,
         }
     }
 }
@@ -222,22 +234,31 @@ pub fn glyph_scale_for_dimensions(width: u32, height: u32) -> u32 {
     (thickness / 2).clamp(1, MAX_GLYPH_SCALE)
 }
 
-/// Automatic blur radius in true final output pixels, tied to bar thickness.
-pub fn auto_blur_radius(width: u32, height: u32) -> u32 {
+/// Automatic blur radius steps in true final output pixels, tied to bar
+/// thickness. Steps ascend from subtle to at most half the bar thickness
+/// (capped at MAX_AUTO_BLUR_RADIUS) so automatic mode can stop at the smallest
+/// radius that meets the contrast target.
+pub fn auto_blur_steps(width: u32, height: u32) -> Vec<u32> {
     let thickness = width.min(height);
     if thickness <= 1 {
-        return 0;
+        return Vec::new();
     }
-    ((thickness as f32 * 0.25).round() as u32).clamp(1, MAX_AUTO_BLUR_RADIUS)
+    let max_radius = (thickness / 2).clamp(1, MAX_AUTO_BLUR_RADIUS);
+    let mut steps = Vec::with_capacity(4);
+    for divisor in [8u32, 4, 2, 1] {
+        let radius = (max_radius / divisor).max(1);
+        if steps.last().copied() != Some(radius) {
+            steps.push(radius);
+        }
+    }
+    steps.sort_unstable();
+    steps.dedup();
+    steps
 }
 
 /// Default feather width used only when a blur is actually applied.
-pub fn auto_feather_width(width: u32, height: u32, blur_radius: u32) -> u32 {
-    if blur_radius == 0 {
-        return 0;
-    }
-    let half_min_dimension = width.min(height) / 2;
-    blur_radius.min(half_min_dimension)
+pub fn auto_feather_width(_width: u32, _height: u32, blur_radius: u32) -> u32 {
+    blur_radius.saturating_mul(2)
 }
 
 fn circular_hue_delta(first: f64, second: f64) -> f64 {
@@ -458,14 +479,19 @@ fn recommend_text(
     cells: &[GlyphCell],
     hue_seed: Option<&TextHue>,
     target: f32,
+    prefer: TextColor,
 ) -> TextRecommendation {
     if cells.is_empty() {
+        let fallback_reason = match prefer {
+            TextColor::BlackWhite => "black_white_preferred",
+            TextColor::Tonal => "same_hue_unattainable",
+        };
         return TextRecommendation {
             color: [0, 0, 0],
             mode: TextMode::FallbackBw,
             pass_rate: 1.0,
             min_contrast: 21.0,
-            fallback_reason: Some("same_hue_unattainable"),
+            fallback_reason: Some(fallback_reason),
             scrim: TextScrim {
                 color: [255, 255, 255],
                 alpha: 0.0,
@@ -473,7 +499,8 @@ fn recommend_text(
         };
     }
 
-    if let Some(hue) = hue_seed
+    if prefer == TextColor::Tonal
+        && let Some(hue) = hue_seed
         && hue.usable
     {
         let seed_tone = hue.seed.tone();
@@ -522,10 +549,10 @@ fn recommend_text(
         }
     }
 
-    let fallback_reason = if hue_seed.is_some_and(TextHue::is_usable) {
-        "same_hue_unattainable"
-    } else {
-        "low_seed_chroma"
+    let fallback_reason = match prefer {
+        TextColor::BlackWhite => "black_white_preferred",
+        TextColor::Tonal if hue_seed.is_some_and(TextHue::is_usable) => "same_hue_unattainable",
+        TextColor::Tonal => "low_seed_chroma",
     };
     let (black_pass, black) = recommendation_for_color(
         cells,
@@ -618,7 +645,7 @@ pub fn evaluate_contrast_with_options(
 
     let light_metrics = polarity_metrics(&cells, [255, 255, 255], [0, 0, 0], target).into_public();
     let dark_metrics = polarity_metrics(&cells, [0, 0, 0], [255, 255, 255], target).into_public();
-    let text = recommend_text(&cells, options.hue_seed, target);
+    let text = recommend_text(&cells, options.hue_seed, target, options.text_color);
 
     ContrastReport {
         target_contrast: target,
@@ -675,12 +702,12 @@ mod tests {
     }
 
     #[test]
-    fn auto_radius_is_in_final_output_pixels() {
-        assert_eq!(auto_blur_radius(32, 576), 8);
-        assert_eq!(auto_blur_radius(512, 32), 8);
-        assert_eq!(auto_blur_radius(16, 16), 4);
-        assert_eq!(auto_blur_radius(1, 10), 0);
-        assert_eq!(auto_blur_radius(2560, 1440), 24);
+    fn auto_blur_steps_are_in_final_output_pixels() {
+        assert_eq!(auto_blur_steps(32, 576), vec![2, 4, 8, 16]);
+        assert_eq!(auto_blur_steps(512, 32), vec![2, 4, 8, 16]);
+        assert_eq!(auto_blur_steps(16, 16), vec![1, 2, 4, 8]);
+        assert!(auto_blur_steps(1, 10).is_empty());
+        assert_eq!(auto_blur_steps(2560, 1440), vec![3, 6, 12, 24]);
     }
 
     #[test]
@@ -728,6 +755,7 @@ mod tests {
         let options = ContrastOptions {
             target_contrast: DEFAULT_TEXT_CONTRAST,
             hue_seed: Some(&hue),
+            text_color: TextColor::Tonal,
         };
         let report = evaluate_contrast_with_options(&img, &options);
         assert_eq!(report.text.mode, TextMode::SameHue);
@@ -765,6 +793,7 @@ mod tests {
         let options = ContrastOptions {
             target_contrast: DEFAULT_TEXT_CONTRAST,
             hue_seed: Some(&hue),
+            text_color: TextColor::Tonal,
         };
         let report = evaluate_contrast_with_options(&img, &options);
         assert_eq!(report.text.mode, TextMode::FallbackBw);
@@ -785,10 +814,34 @@ mod tests {
         let options = ContrastOptions {
             target_contrast: DEFAULT_TEXT_CONTRAST,
             hue_seed: Some(&hue),
+            text_color: TextColor::Tonal,
         };
         let report = evaluate_contrast_with_options(&img, &options);
         assert_eq!(report.text.mode, TextMode::FallbackBw);
         assert_eq!(report.text.fallback_reason, Some("same_hue_unattainable"));
+    }
+
+    #[test]
+    fn black_white_preference_skips_hue_candidate() {
+        let hue = TextHue::from_hex("#6E8FB5").unwrap();
+        let img = solid_rgb(128, 32, [210, 220, 235]);
+        let options = ContrastOptions {
+            target_contrast: DEFAULT_TEXT_CONTRAST,
+            hue_seed: Some(&hue),
+            text_color: TextColor::BlackWhite,
+        };
+        let report = evaluate_contrast_with_options(&img, &options);
+        assert_eq!(report.text.mode, TextMode::FallbackBw);
+        assert_eq!(report.text.fallback_reason, Some("black_white_preferred"));
+        assert_eq!(report.text.color, [0, 0, 0]);
+        assert!(report.is_legible());
+    }
+
+    #[test]
+    fn auto_feather_width_is_twice_blur_radius() {
+        assert_eq!(auto_feather_width(512, 32, 32), 64);
+        assert_eq!(auto_feather_width(32, 576, 2), 4);
+        assert_eq!(auto_feather_width(1, 1, 0), 0);
     }
 
     #[test]
